@@ -8,16 +8,16 @@
 | 目录 | 内容 |
 |---|---|
 | `cores/xcore/` | 超高性能核（X1+ 演进探索）：RV64GCV 8 宽乱序，双 256-bit RVV，规格见 [`docs/specs/xcore.md`](../docs/specs/xcore.md) |
-| `lib/` | 共享 Chisel 基础库（总线接口、公共组件、工具函数） |
+| `lib/` | 共享 Chisel 基础库：fifo/arbiter/ecc/cdc/crc/bus（Async FIFO、SECDED、CRC-32 并行网络等），见 [`lib/README.md`](lib/README.md) |
 | `cores/pcore/` | 高性能核：RV64GCV 乱序，RVV 256-bit |
 | `cores/ecore/` | 高能效核：RV64GCV 顺序，RVV 128-bit |
 | `cores/rtcore/` | 实时核：RV64IMAFDC 顺序 + TCM 接口 |
 | `cores/safety/` | 安全核：RV32IMAC 双核锁步 |
 | `npu/` | AI 加速器（Tensor/Vector/Scalar + 本地 SRAM） |
-| `noc/` | 系统 NoC、实时 NoC、隔离桥 |
-| `memory/` | Cache、TCM、片上 SRAM、内存控制器 |
-| `peripherals/` | GTU、Mailbox、EtherCAT、CAN FD、PWM、QEI、UART/SPI/I²C 等 |
-| `media/` | ISP、视频编解码、图像引擎 |
+| `noc/` | 三平面 NoC（RoboLink）：coherent/（Directory 一致性）、data/（512 bit Mesh）、realtime/（TDMA）、adapters/，规格见 [`docs/specs/comm-storage.md`](../docs/specs/comm-storage.md) |
+| `memory/` | 存储系统（RoboMem + RoboDMA）：cache/、llc/、sram/、dram/（LPDDR5X-8533 集成）、iommu/、dma/ |
+| `peripherals/` | RoboTime + RoboNet：time/（GTU/PTP）、network/（Ethernet/TSN/EtherCAT/CAN FD）、storage/（OSPI/PCIe Bridge）、serial/、mailbox/、control/（PWM/QEI） |
+| `media/` | csi/（MIPI CSI-2 协议层）、isp/、video/、image/（2D 引擎） |
 | `soc/` | 顶层集成、参数化配置、产品裁剪（Lite / X1 / Pro / X1+ 探索） |
 
 ## 约定

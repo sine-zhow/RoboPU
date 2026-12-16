@@ -24,7 +24,7 @@ RoboPU/
 ├── README.md               # 本文档：架构方案 + 仓库指南
 ├── docs/                   # 设计文档、模块规格、架构决策记录（ADR）
 │   ├── adr/
-│   ├── specs/              #   模块规格（xcore.md 超高性能核心规格等）
+│   ├── specs/              #   模块规格（xcore.md 超高性能核心、comm-storage.md 通信与存储系统等）
 │   └── references/
 ├── progress/               # 开发进展记录（Agent 自主维护，协议见 progress/README.md）
 │   ├── ROADMAP.md          #   开发计划：主线里程碑 M0~M6 + 研究支线 R1~R4
@@ -95,6 +95,7 @@ RoboPU/
 17. [最终推荐规格](#十七最终推荐规格)
 18. [设计优先级与结论](#十八设计优先级与结论)
 附录 A. [X-Core 超高性能核心（RoboRV-X1+ 演进探索）](#附录-ax-core-超高性能核心roborv-x1-演进探索)
+附录 B. [通信与存储系统架构（三平面 NoC / 一致性 / 内存 / 实时通信）](#附录-b通信与存储系统架构三平面-noc--一致性--内存--实时通信)
 
 ---
 
@@ -1444,3 +1445,71 @@ X1+ 采纳方案 A（见 ADR-0001）。这意味着基线中 E-Core 的「VLEN 1
 研究平台分工：**gem5**（DSE）、**ChampSim**（Cache/预取/分支预测）、**香山 XiangShan**（高性能 OoO 参考）、**BOOM**（乱序参数探索）、**Ara**（RVV 执行系统）、**Spike/QEMU**（ISA 参考与软件生态）、**Verilator/Chipyard/OpenROAD**（RTL 仿真/集成/早期物理探索）。各平台 ISA 支持与性能模型不同，不能直接拼接视为完整 CPU。
 
 机器人专属 Benchmark（落位 `software/benchmarks/`）：3×3/4×4 FP64/6×6 小矩阵、32×32 GEMM、稀疏矩阵、四元数、Eigen、Pinocchio、OSQP、CasADi、GTSAM、Ceres、OpenCV、PCL、ORB 特征、ROS 2、STREAM、SPEC CPU 类。重点记录 IPC、Branch/Cache MPKI、ROB/LQ 占用率、向量利用率与有效元素比例、P99/P99.9 延迟、每任务能耗、持续频率；在相同工艺、软件优化程度与整芯片功耗约束下比较。数值建模（Amdahl/Roofline/CORDIC 精度等）落位 `models/wolfram/` 与 `models/python/`。
+
+
+---
+
+## 附录 B：通信与存储系统架构（三平面 NoC / 一致性 / 内存 / 实时通信）
+
+> 完整设计文档（30 章）见 [`docs/specs/comm-storage.md`](docs/specs/comm-storage.md)；关键决策见 [`docs/adr/0002-comm-storage-architecture.md`](docs/adr/0002-comm-storage-architecture.md)。RTL 落位 `hardware/noc/`、`hardware/memory/`、`hardware/peripherals/`、`hardware/media/`、`hardware/lib/`。
+
+CPU/NPU/DSP 决定计算能力上限，通信、存储、互联与数据搬运决定实际能发挥多少性能。本附录是 X1 基线与 X1+ 演进共用的通信存储架构决策摘要。
+
+### B.1 三个逻辑独立的通信平面
+
+不能把所有模块挂在一条 AXI 总线上（256 bit @ 1 GHz 仅 32 GB/s，低于内存峰值）。划分：
+
+| 平面 | 成员 | 关键机制 |
+|---|---|---|
+| 一致性计算平面 | CPU、L2、L3 | Coherent NoC + Directory / Home Agent / Snoop Filter |
+| 高带宽数据平面 | NPU、ISP、DMA、DDR、高速外设 | Data NoC（AXI / Packet Router / QoS / IOMMU） |
+| 确定性实时平面 | RT-Core、传感器、工业网络、实时 SRAM | 独立 RT NoC（TDMA / 固定优先级 / WCET 可分析） |
+
+三平面可部分共享物理链路，但必须有明确资源分配与延迟约束。系统按 L0 核心内部存储 ～ L5 实时传感器通信六层划分。
+
+### B.2 NoC 与一致性要点
+
+- **拓扑**：分层 Crossbar + 2D Mesh + 独立实时互联；第一代确定性 XY 路由 + Credit-Based 流控；VC 按协议依赖图划分（非按优先级）；仲裁 TDMA 预留 + WRR/DRR + Aging。
+- **规格**：数据主干 512 bit @ 1.0～1.5 GHz、次级 256 bit、实时 128 bit @ 500 MHz；Router 2～4 cycle；Cache Line 64 B。**链路带宽之和 ≠ 系统可用带宽，二分带宽与热点链路才是约束。**
+- **一致性**：分布式 Directory-Based（MESI 类，TileLink-C 或 CHI 类接口）；瞬态状态/并发冲突是硬骨头（MSHR、Probe Queue、Retry Queue、Conflict Detector）；Cache Coherence ≠ Memory Consistency（RVWMO 屏障不能替代非一致性 DMA 的 Cache 维护）。
+- **LLC**：16 MiB（可扩 32 MiB）、8～16 Bank、16 Way、SECDED、SRRIP/DRRIP、Way Partition + MSHR 配额防 NPU 扫描污染；非严格包含式优先探索。
+
+### B.3 内存带宽升级：LPDDR5X-8533
+
+X1+ 高负载 Traffic Model 合计约 **67 GB/s** DRAM 持续流量（NPU 25 + ISP 12 + 4P 10 + X-Core 5 + 4E 3 + 视频/NVMe 各 3 + Ethernet 2 + DSP 2 + USB/其他各 1）：
+
+| 配置 | 峰值 | 70% 有效 | 67 GB/s 利用率 |
+|---|---:|---:|---:|
+| LPDDR5X-6400 128 bit | 102.4 GB/s | 71.68 GB/s | 93.47%（无裕量） |
+| LPDDR5X-8533 128 bit | 136.53 GB/s | 95.57 GB/s | ≈70.1%（推荐） |
+
+**优先设计支持 8533，允许低成本产品降速运行**（与 §13.3 一致）。调度 QoS-Aware FR-FCFS（Deadline/预留 → Aging → Row Hit → Oldest）；硬实时任务驻留 TCM/实时 SRAM，不依赖 LPDDR 调度保障截止时间。Controller + PHY 第一代采购硅验证组合。
+
+### B.4 数据搬运与地址翻译
+
+- **DMA**：通用 8～16 通道 + 实时 8 + NPU 独立 4～8 + ISP/Ethernet/PCIe 专用；2D/3D/Stride、Scatter-Gather、Circular/Ping-Pong、CRC、硬件时间戳；64 B 对齐描述符；难点在 Outstanding 追踪、4 KiB 拆分、Cache 同步与在途事务取消。
+- **IOMMU**：RISC-V IOMMU（设备上下文 + IOTLB + 多并发 Page Walker）；高带宽设备优先 2 MiB 大页；实时缓冲区预分配固定映射，避免运行时缺页。
+- **持久化**：Boot ROM → OSPI NOR（自研，XIP）→ UFS（可选，采购）→ PCIe 4.0 ×4 NVMe（主机侧驱动方案，不自研 SSD 控制器）；PCIe 4.0 共 8～12 Lane，Controller + PHY 采购，自研 Bridge/DMA/QoS/驱动。
+
+### B.5 确定性通信与全局时间（自研重点）
+
+- **Ethernet**：1×10GbE + 2×2.5GbE + 2～4×1GbE TSN + EtherCAT 专用主站资源；CRC-32 需 64 bit 并行 XOR 网络。
+- **TSN**：802.1AS/Qbv 必须，Qav/Qbu/Qci 高优先；Qbv 8 队列 Gate + 双缓冲 GCL + Guard Band/帧抢占 + 帧长可行性判断。
+- **GTU/PTP**：250 MHz、64 bit ns + 32 bit 小数、16～32 Capture/Compare 通道；硬件在采样点捕获时间戳，DPLL/PI 伺服算法留软件；EtherCAT DC 与 GTU 关联为统一时间系统。4 ns 分辨率 ≠ 4 ns 同步精度。
+- **CAN FD** 6～8 通道（采购 IP 优先）；**MIPI CSI-2** PHY 采购、CSI→ISP 保持紧凑 RAW（RAW10 展开 +60% 带宽）；**SPI 差异化 = 定时触发 + 自动 DMA + 硬件时间戳**（IMU 采样零 CPU 介入）。
+
+### B.6 可靠性与跨域
+
+SECDED 为主（RT TCM/Safety SRAM/L2/L3/描述符 RAM 等，分区保护表见 spec §22）；LPDDR5X 系统级/Inline ECC。CDC 基础库自研（Async FIFO + Gray Code + Handshake + 跨域时间戳分发）；跨电源域需 Isolation/Retention/Bus Quiesce/在途事务 Drain，**一致性核心深度关电前必须完成一致性事务协调**。压缩（BDI 等）先在 NPU DMA/日志缓冲验证，第一代不对一致性 L3 做变长压缩。
+
+### B.7 五大自主 IP 体系
+
+| 体系 | 覆盖 |
+|---|---|
+| **RoboLink** | Coherent/Data/RT NoC、Directory、QoS、协议适配器 |
+| **RoboMem** | Cache、LLC、Memory Scheduler、IOMMU、ECC、SRAM、压缩 |
+| **RoboDMA** | Scatter-Gather、多维 DMA、图像直通、张量搬运、零拷贝、实时 DMA |
+| **RoboTime** | GTU、PTP、分布式时钟、硬件时间戳、摄像头同步、硬件触发 |
+| **RoboNet** | Ethernet、TSN、EtherCAT、CAN FD、定时发送、实时流量调度 |
+
+长期竞争力不押在更大 ROB/更宽向量/更高 TOPS，而在让多速率、多协议、多时间约束、多一致性要求的模块在有限带宽/面积/功耗下正确、高效、低延迟且可预测地协同。自研 vs 采购完整分界与 14 阶段模块开发顺序见 spec §26～29。
