@@ -1,6 +1,6 @@
 # 当前状态（STATUS）
 
-> 更新日期：2026-12-16 ｜ 当前阶段：**M0 架构与规格冻结（进行中）**
+> 更新日期：2026-12-17 ｜ 当前阶段：**M0 架构与规格冻结（进行中）**
 > 维护协议见 `README.md`；本文件就地覆盖更新，历史见 `log/`。
 
 ## 里程碑进度
@@ -22,6 +22,7 @@
 | models/ | 骨架 | Wolfram/uv 可用；CUDA 待装 |
 | scripts/、third_party/ | 骨架 | 按需填充 |
 | progress/ 进展记录体系 | 完成 | 协议 + ROADMAP + STATUS + 日志；README/AGENTS.md 已挂接 |
+| dashboard/ 可视化看板 | 完成 | Vite + 原生 TS 静态快照看板（3ee1fec）；数据源为本目录与设计文档，文档变更后需同步 `dashboard/src/data.ts` |
 
 ## 阻塞项
 
@@ -40,6 +41,8 @@
 
 | 提交 | 内容 |
 |---|---|
+| 3ee1fec | dashboard 可视化看板（设计目标 + 项目进展，Vite + 原生 TS，11 文件 +2014 行） |
+| 304c41c | progress：通信存储收尾 STATUS 更新 + 第 3 篇日志 |
 | 76da1f6 | 通信与存储系统规格 + ADR-0002 + README 附录 B + hardware 五域子目录骨架 |
 | 108c929 | progress 进展记录体系（协议 + ROADMAP + STATUS + 日志） |
 | 493b68d | X-Core 规格 + ADR-0001 + README 附录 A + xcore 目录骨架 |
