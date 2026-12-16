@@ -1,0 +1,27 @@
+# hardware — RTL 源码（Chisel）
+
+**工具链**：WSL Ubuntu-26.04 侧 mill（优先）/ sbt（SDKMAN，需交互式 shell 或显式 source）+ JDK 25。
+构建产物（elaborated Verilog 等）输出到仓库根 `build/`，不入本目录。
+
+## 子目录
+
+| 目录 | 内容 |
+|---|---|
+| `lib/` | 共享 Chisel 基础库（总线接口、公共组件、工具函数） |
+| `cores/pcore/` | 高性能核：RV64GCV 乱序，RVV 256-bit |
+| `cores/ecore/` | 高能效核：RV64GCV 顺序，RVV 128-bit |
+| `cores/rtcore/` | 实时核：RV64IMAFDC 顺序 + TCM 接口 |
+| `cores/safety/` | 安全核：RV32IMAC 双核锁步 |
+| `npu/` | AI 加速器（Tensor/Vector/Scalar + 本地 SRAM） |
+| `noc/` | 系统 NoC、实时 NoC、隔离桥 |
+| `memory/` | Cache、TCM、片上 SRAM、内存控制器 |
+| `peripherals/` | GTU、Mailbox、EtherCAT、CAN FD、PWM、QEI、UART/SPI/I²C 等 |
+| `media/` | ISP、视频编解码、图像引擎 |
+| `soc/` | 顶层集成、参数化配置、产品裁剪（Lite / X1 / Pro） |
+
+## 约定
+
+- 每个子目录是独立可综合单元；模块间只通过 `lib/` 定义的标准接口连接。
+- Chisel 单元测试随模块放置（`<module>/src/test/`）；跨模块验证放 `verification/`。
+- 产品裁剪只改 `soc/` 的配置参数，不改模块源码。
+- 构建定义（build.mill / build.sbt）待首个模块落地时引入，避免空骨架绑定构建工具版本。

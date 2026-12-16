@@ -1,0 +1,48 @@
+# ---- 本机隐私 ----
+# 本机环境信息，含路径与用户名，禁止提交
+AGENTS.md
+
+# ---- 临时与构建产物（保留目录骨架 .gitkeep）----
+tmp/*
+!tmp/.gitkeep
+build/*
+!build/.gitkeep
+
+# ---- Chisel / mill / sbt ----
+out/
+target/
+.bloop/
+.bsp/
+.metals/
+project/project/
+project/target/
+
+# ---- Verilator / 仿真 ----
+obj_dir/
+*.vcd
+*.fst
+*.vcd.gz
+sim_build/
+*.log
+
+# ---- Python / uv ----
+__pycache__/
+*.py[cod]
+.venv/
+.uv-cache/
+
+# ---- CUDA ----
+*.o
+*.so
+*.a
+
+# ---- 编辑器 / 系统 ----
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+Desktop.ini
+
+# ---- pi 本地状态 ----
+.pi-loop.json.lock
+.pi/
