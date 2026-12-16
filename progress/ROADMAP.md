@@ -1,0 +1,39 @@
+# 开发路线图（ROADMAP）
+
+> 依据根 `README.md` 设计方案（RoboRV-X1 基线）与 `docs/specs/xcore.md`（X1+ 探索）。
+> 里程碑的「完成判据」全部要求可复查证据；状态快照见 `STATUS.md`，逐次记录见 `log/`。
+> 计划变更须写明原因；重大取舍另立 `docs/adr/`。
+
+## 主线：RoboRV-X1 基线
+
+| 里程碑 | 范围 | 完成判据（证据） | 依赖 | 状态 |
+|---|---|---|---|---|
+| **M0 架构与规格冻结** | 总体方案（已有）；分模块规格 `docs/specs/`（pcore/ecore/rtcore/npu/noc/memory）；ISA 扩展清单冻结 | 各模块规格成文并经评审；关键取舍有 ADR | — | 进行中 |
+| **M1 基础设施** | `hardware/lib/` 总线接口与公共组件（总线选型先立 ADR）；mill 构建定义；Verilator 仿真 harness；QEMU 差分测试骨架；riscv-tests submodule | 空模块可 elaborate + Verilator 仿真；difftest 跑通最小程序 | M0（总线/接口规格）；RISC-V 交叉编译器安装 | 未开始 |
+| **M2 最小可启动系统** | E-Core（RV64IMAC 顺序核）+ 最小 SoC + bootrom + TCM | riscv-tests 在 E-Core 上经 difftest 全过；bootrom 在 Verilator 启动 | M1 | 未开始 |
+| **M3 实时域** | RT-Core + 隔离 RT NoC + TCM + 基础外设（PWM/QEI/CAN FD/EtherCAT 骨架） | 中断延迟/控制周期预算达标（README §5.2）；确定性测试报告 | M2 | 未开始 |
+| **M4 P-Core 与向量** | 乱序 P-Core + RVV 256 + `software/libs/` RVV 优化库 | riscv-tests + RVV 测试经 difftest；关键库 benchmark 数据 | M2 | 未开始 |
+| **M5 NPU 与媒体** | 32 TOPS NPU + ISP/视频引擎；算子覆盖按 README §7.5 | 算子级测试对照 `models/` 数值模型通过 | M1；数值模型 | 未开始 |
+| **M6 全芯片集成与生态** | X1 顶层集成（`hardware/soc/`）；Linux/RTOS 适配；机器人 benchmark 套件；功耗/功能安全验证 | 系统级 difftest；benchmark 报告；安全机制验证记录 | M3/M4/M5 | 未开始 |
+
+## 研究支线：X1+ / X-Core 探索（与主线并行，不阻塞主线）
+
+| 条目 | 内容 | 完成判据 | 状态 |
+|---|---|---|---|
+| R1 数值建模 | Amdahl/Roofline/峰值算力/功耗预算复核 → `models/wolfram/`、`models/python/` | 模型脚本可复跑，结论写入规格 | 未开始 |
+| R2 微架构 DSE | gem5/ChampSim/BOOM/Ara 参数探索（ROB、解码宽度、L2、VLEN/DLEN、RMU） | DSE 报告 + 推荐设计点，更新 `docs/specs/xcore.md` 与 ADR-0001 | 未开始 |
+| R3 机器人 benchmark | 小矩阵 FP64/四元数/Eigen/OSQP/GTSAM 等 → `software/benchmarks/`、`verification/benches/xcore/` | 可复现的 benchmark 数据，支撑 RMU 与功耗取舍 | 未开始 |
+| R4 X1+ 规格收敛 | 依据 R1～R3 决定是否立项 X1+ RTL | 新 ADR（立项或否决） | 未开始 |
+
+## 横切关注点（贯穿各里程碑）
+
+- **功能安全**：Safety Island 双核锁步、ECC、故障注入测试随 M3/M6 推进。
+- **工具链依赖**：RISC-V 交叉编译器、CUDA Toolkit 待安装（见 `AGENTS.md` 待安装清单，
+  安装须用户批准）；未安装前相关条目在 STATUS 中标「阻塞」。
+- **CI**：`scripts/` 逐步沉淀构建/仿真/测试入口，里程碑判据尽量脚本化。
+
+## 变更记录
+
+| 日期 | 变更 | 原因 |
+|---|---|---|
+| 2026-12-16 | 初版：M0～M6 主线 + R1～R4 支线 | 依据已入库的设计方案与 X-Core 规格建立计划基线 |

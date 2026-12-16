@@ -26,6 +26,10 @@ RoboPU/
 │   ├── adr/
 │   ├── specs/              #   模块规格（xcore.md 超高性能核心规格等）
 │   └── references/
+├── progress/               # 开发进展记录（Agent 自主维护，协议见 progress/README.md）
+│   ├── ROADMAP.md          #   开发计划：主线里程碑 M0~M6 + 研究支线 R1~R4
+│   ├── STATUS.md           #   当前状态快照（阶段 / 模块 / 阻塞 / 下一步）
+│   └── log/                #   只追加工作日志（YYYY-MM-DD-<主题>.md）
 ├── hardware/               # RTL 源码（Chisel）→ WSL: mill / sbt / JDK
 │   ├── lib/                #   共享 Chisel 基础库
 │   ├── cores/              #   xcore / pcore / ecore / rtcore / safety 五类核心
@@ -64,6 +68,7 @@ RoboPU/
 3. **工具链不跨域**：Chisel 构建只在 WSL 侧（mill 优先，sbt 备用）；Verilator 仿真在 WSL 侧；QEMU 差分测试可用 Windows scoop 版或 WSL apt 版；Python 胶水脚本用 Windows 侧 `uv run`；数值验证用 Wolfram Engine。本机环境细节见 `AGENTS.md`（本地文件，不入库）。
 4. **模块可独立演进**：每个 `hardware/` 子目录是独立可综合单元，通过 `soc/` 的参数化配置整合；产品裁剪（Lite / X1 / Pro）只改配置，不改模块源码。
 5. **决策留痕**：重要架构取舍写入 `docs/adr/`，避免后续会话重复讨论同一问题。
+6. **进展留痕**：每个 Agent 会话开工前读 `progress/STATUS.md` 与 `progress/ROADMAP.md`，收工前按 `progress/README.md` 的协议刷新 STATUS、追加日志，并与代码改动同一提交入库；「完成」必须附验证证据。
 
 ---
 
