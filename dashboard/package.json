@@ -1,0 +1,16 @@
+{
+  "name": "roborv-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "RoboRV-X1 设计目标与项目进展可视化看板（数据快照：progress/STATUS.md、ROADMAP.md、根 README.md）",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^7.0.0"
+  }
+}

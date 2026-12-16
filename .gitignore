@@ -46,3 +46,7 @@ Desktop.ini
 # ---- pi 本地状态 ----
 .pi-loop.json.lock
 .pi/
+
+# ---- Node / 前端（dashboard）----
+node_modules/
+dist/
