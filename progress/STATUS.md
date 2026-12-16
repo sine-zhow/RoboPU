@@ -5,22 +5,23 @@
 
 ## 里程碑进度
 
-- 主线：M0 进行中（总体方案与 X-Core 规格已成文；分模块规格未开始），M1～M6 未开始。
+- 主线：M0 进行中（总体方案、X-Core 规格、通信与存储系统规格已成文；计算核/NPU 分模块规格未开始），M1～M6 未开始。
 - 支线：R1～R4 未开始。
 
 ## 模块状态
 
 | 模块 | 状态 | 备注 |
 |---|---|---|
-| 总体设计方案（根 README.md） | 完成 | 18 章 + 附录 A，提交 c3c12cb / 493b68d |
+| 总体设计方案（根 README.md） | 完成 | 18 章 + 附录 A（X-Core）+ 附录 B（通信与存储），提交 c3c12cb / 493b68d / 76da1f6 |
 | docs/specs/xcore.md + ADR-0001 | 完成 | X-Core 规格为设计目标，待 R2 DSE 验证 |
-| docs/specs/ 其余模块规格 | 未开始 | M0 剩余工作 |
-| hardware/（全部子目录） | 骨架 | 仅目录与 README，无 RTL |
+| docs/specs/comm-storage.md + ADR-0002 | 完成 | 30 章：三平面 NoC、Directory 一致性、LLC、LPDDR5X-8533、DMA/IOMMU、TSN/GTU、ECC/CDC、五大自主 IP；带宽与一致性参数待 R1 建模复核 |
+| docs/specs/ 其余模块规格 | 未开始 | M0 剩余：ecore / rtcore / pcore / npu |
+| hardware/（全部子目录） | 骨架 | noc/memory/peripherals/media/lib 五域已细化子目录 + 分域 README（76da1f6），无 RTL |
 | verification/（含 benches/xcore） | 骨架 | difftest/riscv-tests/formal 待建 |
 | software/ | 骨架 | 交叉编译器未装，编译类工作阻塞 |
 | models/ | 骨架 | Wolfram/uv 可用；CUDA 待装 |
 | scripts/、third_party/ | 骨架 | 按需填充 |
-| progress/ 进展记录体系 | 完成 | 协议 + ROADMAP + STATUS + 首篇日志；README/AGENTS.md 已挂接（本次 docs(progress) 提交） |
+| progress/ 进展记录体系 | 完成 | 协议 + ROADMAP + STATUS + 日志；README/AGENTS.md 已挂接 |
 
 ## 阻塞项
 
@@ -31,13 +32,15 @@
 
 ## 下一步（按优先级）
 
-1. M0：编写 `docs/specs/` 分模块规格（建议顺序：ecore → rtcore → noc/总线选型 ADR → pcore → npu → memory）。
-2. M1 准备：`hardware/lib/` 接口草案 + mill 构建定义（不依赖交叉编译器的部分可先行）。
-3. R1：用 Wolfram/uv 复核 X-Core 峰值算力与功耗预算数字。
+1. M0：编写剩余分模块规格（建议顺序：ecore → rtcore → pcore → npu；noc/memory 系统级规格已由 comm-storage.md 覆盖）。
+2. M1 准备：`hardware/lib/` 接口草案（fifo/arbiter/ecc/cdc/crc/bus 子目录已就位）+ mill 构建定义；内部总线选型（TileLink vs AXI）如需偏离 comm-storage 约定另立 ADR。
+3. R1：用 Wolfram/uv 复核 X-Core 峰值算力/功耗预算，以及 comm-storage 的 67 GB/s 流量模型与 8533 带宽结论。
 
 ## 最近提交
 
 | 提交 | 内容 |
 |---|---|
+| 76da1f6 | 通信与存储系统规格 + ADR-0002 + README 附录 B + hardware 五域子目录骨架 |
+| 108c929 | progress 进展记录体系（协议 + ROADMAP + STATUS + 日志） |
 | 493b68d | X-Core 规格 + ADR-0001 + README 附录 A + xcore 目录骨架 |
 | c3c12cb | 项目初始化：设计方案 README + 全仓库骨架 + .gitignore |
