@@ -7,6 +7,7 @@
 
 | 目录 | 内容 |
 |---|---|
+| `cores/xcore/` | 超高性能核（X1+ 演进探索）：RV64GCV 8 宽乱序，双 256-bit RVV，规格见 [`docs/specs/xcore.md`](../docs/specs/xcore.md) |
 | `lib/` | 共享 Chisel 基础库（总线接口、公共组件、工具函数） |
 | `cores/pcore/` | 高性能核：RV64GCV 乱序，RVV 256-bit |
 | `cores/ecore/` | 高能效核：RV64GCV 顺序，RVV 128-bit |
@@ -17,7 +18,7 @@
 | `memory/` | Cache、TCM、片上 SRAM、内存控制器 |
 | `peripherals/` | GTU、Mailbox、EtherCAT、CAN FD、PWM、QEI、UART/SPI/I²C 等 |
 | `media/` | ISP、视频编解码、图像引擎 |
-| `soc/` | 顶层集成、参数化配置、产品裁剪（Lite / X1 / Pro） |
+| `soc/` | 顶层集成、参数化配置、产品裁剪（Lite / X1 / Pro / X1+ 探索） |
 
 ## 约定
 
