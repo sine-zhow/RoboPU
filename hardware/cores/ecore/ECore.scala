@@ -239,7 +239,7 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
   val op2 = Mux(c.op2Sel === 0.U, rs2Data, imm)
 
   // ALU
-  def sext32(x: UInt): UInt = Cat(Fill(32, x(31)), x)
+  def sext32(x: UInt): UInt = Cat(Fill(32, x(31)), x(31, 0)) // 取低 32 位再符号扩展；W 运算中间结果可能宽于 32 位
   val shamt  = op2(5, 0)
   val shamtW = op2(4, 0)
   val aluOut = WireDefault(0.U(64.W))

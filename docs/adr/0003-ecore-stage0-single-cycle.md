@@ -51,3 +51,9 @@ RoboRV-X1 的 E-Core 目标为 RV64IMAC 能效核。直接实现完整 ISA + 流
 - pi-lens 对 `tb_ecore.cpp` 报的 clang 阻断项（`VECore.h` 找不到等）为**误报**：
   独立 clang 分析缺少 Verilator 生成头文件的 include 路径；实际 `verilator --exe --build` 编译通过。
   不应为消除该误报而改动 testbench。
+
+## 增补（2026-12-18 第 6 篇）：ISS 差分基准 + W 扩展缺陷修复
+
+- 新增 Python RV64I 参考模型 `verification/difftest/rv64i_iss.py`（先对 smoke 金迹验证逐条一致）+ 全指令 directed test 生成器 `gen_rv64i_test.py`。
+- `rv64i_full`（102 指令 / 94 commits）差分 **PASS**，覆盖 RV64I 全指令（含 W 变体、全宽度访存符号/零扩展、6 分支 taken/not-taken、jal/jalr/auipc）。
+- **缺陷3（差分捕获）**：`sext32(x)` 原为 `Cat(Fill(32,x(31)), x)`，W 运算中间结果宽于 32 位（如 `op1(31,0)<<shamtW` 达 63 位）时符号扩展错位——`sllw 1<<31` 得 `0x8000000080000000`。改为 `Cat(Fill(32,x(31)), x(31,0))` 先取低 32 位，一处修复覆盖全部 W 运算。
