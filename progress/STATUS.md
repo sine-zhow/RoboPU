@@ -1,11 +1,11 @@
 # 当前状态（STATUS）
 
-> 更新日期：2026-12-17 ｜ 当前阶段：**M0 架构与规格冻结（进行中）**
+> 更新日期：2026-12-18 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；E-Core Stage0 RTL 已跑通（M1 前置）**
 > 维护协议见 `README.md`；本文件就地覆盖更新，历史见 `log/`。
 
 ## 里程碑进度
 
-- 主线：M0 进行中（总体方案、X-Core 规格、通信与存储系统规格已成文；计算核/NPU 分模块规格未开始），M1～M6 未开始。
+- 主线：M0 进行中（总体方案、X-Core、通信与存储规格已成文；ecore/rtcore/pcore/npu 分模块规格未开始），M1～M6 未开始。**E-Core Stage0 单周期 RV64I 核已实现并过 Verilator 冒烟（f3a3518）**，为 M1 打前站。
 - 支线：R1～R4 未开始。
 
 ## 模块状态
@@ -16,8 +16,8 @@
 | docs/specs/xcore.md + ADR-0001 | 完成 | X-Core 规格为设计目标，待 R2 DSE 验证 |
 | docs/specs/comm-storage.md + ADR-0002 | 完成 | 30 章：三平面 NoC、Directory 一致性、LLC、LPDDR5X-8533、DMA/IOMMU、TSN/GTU、ECC/CDC、五大自主 IP；带宽与一致性参数待 R1 建模复核 |
 | docs/specs/ 其余模块规格 | 未开始 | M0 剩余：ecore / rtcore / pcore / npu |
-| hardware/（全部子目录） | 骨架 | noc/memory/peripherals/media/lib 五域已细化子目录 + 分域 README（76da1f6），无 RTL |
-| verification/（含 benches/xcore） | 骨架 | difftest/riscv-tests/formal 待建 |
+| hardware/（子目录） | 部分 RTL | noc/memory/peripherals/media/lib 五域骨架 + 分域 README（76da1f6）；**cores/ecore 有 Stage0 单周期 RV64I RTL**（f3a3518）；mill 构建链已通（build.mill + Chisel 7.17.0） |
+| verification/（含 benches/xcore） | 部分建成 | **verilator/ecore tb + 手工汇编冒烟测试已跑通**（PASS 11 commits）；difftest/riscv-tests/formal 待建（riscv-tests 需交叉编译器） |
 | software/ | 骨架 | 交叉编译器未装，编译类工作阻塞 |
 | models/ | 骨架 | Wolfram/uv 可用；CUDA 待装 |
 | scripts/、third_party/ | 骨架 | 按需填充 |
@@ -33,7 +33,7 @@
 
 ## 下一步（按优先级）
 
-1. M0：编写剩余分模块规格（建议顺序：ecore → rtcore → pcore → npu；noc/memory 系统级规格已由 comm-storage.md 覆盖）。
+1. E-Core 扩展：M/A/C 指令（Stage1～3）+ ecore 规格成文；toolchain 解除后跑 rv64ui 全量回归 + QEMU 差分（当前阻塞于交叉编译器）。
 2. M1 准备：`hardware/lib/` 接口草案（fifo/arbiter/ecc/cdc/crc/bus 子目录已就位）+ mill 构建定义；内部总线选型（TileLink vs AXI）如需偏离 comm-storage 约定另立 ADR。
 3. R1：用 Wolfram/uv 复核 X-Core 峰值算力/功耗预算，以及 comm-storage 的 67 GB/s 流量模型与 8533 带宽结论。
 
@@ -41,6 +41,7 @@
 
 | 提交 | 内容 |
 |---|---|
+| f3a3518 | E-Core Stage0 单周期 RV64I 核 + Verilator 冒烟测试通过 + ADR-0003 + mill 构建链 |
 | 3ee1fec | dashboard 可视化看板（设计目标 + 项目进展，Vite + 原生 TS，11 文件 +2014 行） |
 | 304c41c | progress：通信存储收尾 STATUS 更新 + 第 3 篇日志 |
 | 76da1f6 | 通信与存储系统规格 + ADR-0002 + README 附录 B + hardware 五域子目录骨架 |
