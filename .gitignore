@@ -50,3 +50,6 @@ Desktop.ini
 # ---- Node / 前端（dashboard）----
 node_modules/
 dist/
+
+# ---- 第三方参考源码（shallow+sparse clone，仅供研究，不提交）----
+reference/

@@ -1,0 +1,33 @@
+// RoboPU mill 构建定义（mill 1.x，文件名必须为 build.mill）
+// Chisel 依赖下载已获用户批准（2026-12-18）：org.chipsalliance:chisel 7.17.0 + chisel-plugin。
+// firtool（CIRCT）由 Chisel 的 firtool-resolver 自动解析下载。
+package build
+
+import mill._
+import mill.scalalib._
+
+object hardware extends ScalaModule {
+  def scalaVersion = "2.13.18"
+
+  def mvnDeps = Seq(
+    mvn"org.chipsalliance::chisel:7.17.0"
+  )
+
+  override def scalacPluginMvnDeps = Seq(
+    mvn"org.chipsalliance:::chisel-plugin:7.17.0"
+  )
+
+  def scalacOptions = Seq(
+    "-language:reflectiveCalls",
+    "-deprecation",
+    "-feature",
+    "-unchecked"
+  )
+
+  // 源码沿用仓库骨架目录：cores/ lib/ soc/（而非默认 src/）
+  override def sources: T[Seq[PathRef]] = Task.Sources(
+    moduleDir / "cores",
+    moduleDir / "lib",
+    moduleDir / "soc"
+  )
+}

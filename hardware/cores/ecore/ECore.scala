@@ -1,0 +1,324 @@
+package hardware.cores.ecore
+
+import chisel3._
+import chisel3.util._
+
+// E-Core Stage0：单周期 RV64I（最简形态）。
+// 设计思想参考 Sodor rv32_1stage：控制通路（ECoreControl，纯组合译码）与数据通路
+// （ECoreDatapath，PC/寄存器堆/ALU/访存）分离，经显式 Bundle 交互，为后续流水化铺路。
+// 存储器按异步读建模（testbench 侧组合读出）；演进到流水线时改为同步 SRAM 端口。
+// commit 迹供 QEMU gdbstub 差分测试逐指令比对。
+
+class IMemIO extends Bundle {
+  val addr  = Output(UInt(64.W))
+  val rdata = Input(UInt(32.W))
+}
+
+class DMemIO extends Bundle {
+  val addr  = Output(UInt(64.W))
+  val wdata = Output(UInt(64.W))
+  val wen   = Output(Bool())
+  val ren   = Output(Bool())
+  val size  = Output(UInt(2.W)) // 00=byte 01=half 10=word 11=double
+  val rdata = Input(UInt(64.W))
+}
+
+class CommitIO extends Bundle {
+  val valid = Output(Bool())
+  val pc    = Output(UInt(64.W))
+  val instr = Output(UInt(32.W))
+  val rd    = Output(UInt(5.W))
+  val wen   = Output(Bool())
+  val wdata = Output(UInt(64.W))
+}
+
+class ECoreIO extends Bundle {
+  val imem   = new IMemIO
+  val dmem   = new DMemIO
+  val commit = new CommitIO
+  val halted = Output(Bool()) // ebreak / 非法指令停机
+}
+
+// ---- 控制/数据通路交互 Bundle（字段无方向，使用处再包 Input/Output）----
+class CtlToDatIo extends Bundle {
+  val pcSel     = UInt(2.W) // 0=pc+4 1=pc+imm(branch/jal) 2=jalr(alu&~1)
+  val op1Sel    = UInt(2.W) // 0=rs1 1=pc 2=zero
+  val op2Sel    = UInt(1.W) // 0=rs2 1=imm
+  val aluFun    = UInt(4.W)
+  val wbSel     = UInt(2.W) // 0=alu 1=mem 2=pc+4
+  val rfWen     = Bool()
+  val memRen    = Bool()
+  val memWen    = Bool()
+  val memSize   = UInt(2.W)
+  val immSel    = UInt(3.W)
+  val halt      = Bool()
+}
+
+class DatToCtlIo extends Bundle {
+  val inst  = UInt(32.W)
+  val brEq  = Bool()
+  val brLt  = Bool()
+  val brLtu = Bool()
+}
+
+private object EConst {
+  // ALU 操作编码
+  val ALU_ADD  = 0.U(4.W);  val ALU_SUB  = 1.U(4.W)
+  val ALU_SLL  = 2.U(4.W);  val ALU_SLT  = 3.U(4.W)
+  val ALU_SLTU = 4.U(4.W);  val ALU_XOR  = 5.U(4.W)
+  val ALU_SRL  = 6.U(4.W);  val ALU_SRA  = 7.U(4.W)
+  val ALU_OR   = 8.U(4.W);  val ALU_AND  = 9.U(4.W)
+  val ALU_ADDW = 10.U(4.W); val ALU_SUBW = 11.U(4.W)
+  val ALU_SLLW = 12.U(4.W); val ALU_SRLW = 13.U(4.W)
+  val ALU_SRAW = 14.U(4.W)
+  // 立即数选择
+  val IMM_I = 0.U(3.W); val IMM_S = 1.U(3.W); val IMM_B = 2.U(3.W)
+  val IMM_U = 3.U(3.W); val IMM_J = 4.U(3.W); val IMM_SH = 5.U(3.W)
+  val IMM_SH32 = 6.U(3.W)
+}
+
+// ---- 控制通路：纯组合译码 ----
+class ECoreControl extends Module {
+  import EConst._
+  val io = IO(new Bundle {
+    val fromDat = Input(new DatToCtlIo)
+    val toDat   = Output(new CtlToDatIo)
+  })
+  val inst   = io.fromDat.inst
+  val opcode = inst(6, 0)
+  val funct3 = inst(14, 12)
+  val funct7 = inst(31, 25)
+  val c      = io.toDat
+
+  // 默认值（NOP 倾向）
+  c.pcSel   := 0.U
+  c.op1Sel  := 0.U
+  c.op2Sel  := 0.U
+  c.aluFun  := ALU_ADD
+  c.wbSel   := 0.U
+  c.rfWen   := false.B
+  c.memRen  := false.B
+  c.memWen  := false.B
+  c.memSize := 0.U
+  c.immSel  := IMM_I
+  c.halt    := false.B
+
+  // ALU 功能译码：sub 位对寄存器操作取 funct7[5]，对立即数移位取 inst[30]
+  def aluDec(isImm: Bool, isW: Bool): UInt = {
+    val sub = Mux(isImm, inst(30), funct7(5))
+    val base = MuxLookup(funct3, ALU_ADD)(Seq(
+      0.U -> Mux(sub === 1.U && !isImm, ALU_SUB, ALU_ADD),
+      1.U -> ALU_SLL,
+      2.U -> ALU_SLT,
+      3.U -> ALU_SLTU,
+      4.U -> ALU_XOR,
+      5.U -> Mux(sub === 1.U, ALU_SRA, ALU_SRL),
+      6.U -> ALU_OR,
+      7.U -> ALU_AND))
+    val wmap = MuxLookup(base, base)(Seq(
+      ALU_ADD -> ALU_ADDW, ALU_SUB -> ALU_SUBW, ALU_SLL -> ALU_SLLW,
+      ALU_SRL -> ALU_SRLW, ALU_SRA -> ALU_SRAW))
+    Mux(isW, wmap, base)
+  }
+
+  switch(opcode) {
+    is("h37".U) { // LUI
+      c.op1Sel := 2.U; c.op2Sel := 1.U; c.immSel := IMM_U
+      c.aluFun := ALU_ADD; c.wbSel := 0.U; c.rfWen := true.B
+    }
+    is("h17".U) { // AUIPC
+      c.op1Sel := 1.U; c.op2Sel := 1.U; c.immSel := IMM_U
+      c.aluFun := ALU_ADD; c.wbSel := 0.U; c.rfWen := true.B
+    }
+    is("h6f".U) { // JAL
+      c.pcSel := 1.U; c.immSel := IMM_J; c.wbSel := 2.U; c.rfWen := true.B
+    }
+    is("h67".U) { // JALR
+      c.pcSel := 2.U; c.op2Sel := 1.U; c.immSel := IMM_I
+      c.aluFun := ALU_ADD; c.wbSel := 2.U; c.rfWen := true.B
+    }
+    is("h63".U) { // BRANCH
+      c.immSel := IMM_B
+      val taken = MuxLookup(funct3, false.B)(Seq(
+        0.U -> io.fromDat.brEq,
+        1.U -> !io.fromDat.brEq,
+        4.U -> io.fromDat.brLt,
+        5.U -> !io.fromDat.brLt,
+        6.U -> io.fromDat.brLtu,
+        7.U -> !io.fromDat.brLtu))
+      c.pcSel := Mux(taken, 1.U, 0.U)
+    }
+    is("h03".U) { // LOAD
+      c.op2Sel := 1.U; c.immSel := IMM_I
+      c.aluFun := ALU_ADD; c.wbSel := 1.U; c.rfWen := true.B
+      c.memRen := true.B; c.memSize := funct3(1, 0)
+    }
+    is("h23".U) { // STORE
+      c.op2Sel := 1.U; c.immSel := IMM_S
+      c.aluFun := ALU_ADD; c.memWen := true.B; c.memSize := funct3(1, 0)
+    }
+    is("h13".U) { // OP-IMM
+      c.op2Sel := 1.U; c.wbSel := 0.U; c.rfWen := true.B
+      c.immSel := Mux(funct3 === 1.U || funct3 === 5.U, IMM_SH, IMM_I)
+      c.aluFun := aluDec(isImm = true.B, isW = false.B)
+    }
+    is("h33".U) { // OP
+      c.wbSel := 0.U; c.rfWen := true.B
+      c.aluFun := aluDec(isImm = false.B, isW = false.B)
+      c.halt := funct7 === "h01".U // M 扩展尚未实现
+    }
+    is("h1b".U) { // OP-IMM-32
+      c.op2Sel := 1.U; c.wbSel := 0.U; c.rfWen := true.B
+      c.immSel := Mux(funct3 === 1.U || funct3 === 5.U, IMM_SH32, IMM_I)
+      c.aluFun := aluDec(isImm = true.B, isW = true.B)
+    }
+    is("h3b".U) { // OP-32
+      c.wbSel := 0.U; c.rfWen := true.B
+      c.aluFun := aluDec(isImm = false.B, isW = true.B)
+      c.halt := funct7 === "h01".U // M 扩展尚未实现
+    }
+    is("h73".U) { // SYSTEM：ebreak/ecall 停机（Stage0）
+      c.halt := true.B
+    }
+    is("h0f".U) { // FENCE：nop
+    }
+  }
+
+  // 非法 opcode 停机，避免跑飞
+  val legalOp = Seq("h37", "h17", "h6f", "h67", "h63", "h03", "h23",
+    "h13", "h33", "h1b", "h3b", "h73", "h0f")
+    .map(_.U(7.W) === opcode).reduce(_ || _)
+  when(!legalOp) { c.halt := true.B }
+}
+
+// ---- 数据通路：PC / 寄存器堆 / ALU / 立即数 / 访存 / 写回 ----
+class ECoreDatapath(resetVector: BigInt) extends Module {
+  import EConst._
+  val io = IO(new Bundle {
+    val fromCtl = Input(new CtlToDatIo)
+    val toCtl   = Output(new DatToCtlIo)
+    val imem    = new IMemIO
+    val dmem    = new DMemIO
+    val commit  = new CommitIO
+    val halted  = Output(Bool())
+  })
+  val c = io.fromCtl
+
+  val pc = RegInit(resetVector.U(64.W))
+  val rf = RegInit(VecInit(Seq.fill(32)(0.U(64.W))))
+
+  io.imem.addr := pc
+  val inst = io.imem.rdata
+  io.toCtl.inst := inst
+
+  val rs1Addr = inst(19, 15)
+  val rs2Addr = inst(24, 20)
+  val rdAddr  = inst(11, 7)
+  val funct3  = inst(14, 12)
+  val rs1Data = Mux(rs1Addr === 0.U, 0.U(64.W), rf(rs1Addr))
+  val rs2Data = Mux(rs2Addr === 0.U, 0.U(64.W), rf(rs2Addr))
+
+  // 分支比较（送控制通路决定 pcSel）
+  io.toCtl.brEq  := rs1Data === rs2Data
+  io.toCtl.brLt  := rs1Data.asSInt < rs2Data.asSInt
+  io.toCtl.brLtu := rs1Data < rs2Data
+
+  // 立即数生成（全部 64 位）
+  val immI   = Cat(Fill(52, inst(31)), inst(31, 20))
+  val immS   = Cat(Fill(52, inst(31)), inst(31, 25), inst(11, 7))
+  val immB   = Cat(Fill(51, inst(31)), inst(31), inst(7), inst(30, 25), inst(11, 8), 0.U(1.W))
+  val immU   = Cat(Fill(32, inst(31)), inst(31, 12), 0.U(12.W))
+  val immJ   = Cat(Fill(43, inst(31)), inst(31), inst(19, 12), inst(20), inst(30, 21), 0.U(1.W))
+  val immSh  = Cat(0.U(58.W), inst(25, 20))
+  val immSh32 = Cat(0.U(59.W), inst(24, 20))
+  val imm = MuxLookup(c.immSel, immI)(Seq(
+    IMM_I -> immI, IMM_S -> immS, IMM_B -> immB, IMM_U -> immU,
+    IMM_J -> immJ, IMM_SH -> immSh, IMM_SH32 -> immSh32))
+
+  val op1 = MuxLookup(c.op1Sel, rs1Data)(Seq(0.U -> rs1Data, 1.U -> pc, 2.U -> 0.U(64.W)))
+  val op2 = Mux(c.op2Sel === 0.U, rs2Data, imm)
+
+  // ALU
+  def sext32(x: UInt): UInt = Cat(Fill(32, x(31)), x)
+  val shamt  = op2(5, 0)
+  val shamtW = op2(4, 0)
+  val aluOut = WireDefault(0.U(64.W))
+  switch(c.aluFun) {
+    is(ALU_ADD)  { aluOut := op1 + op2 }
+    is(ALU_SUB)  { aluOut := op1 - op2 }
+    is(ALU_SLL)  { aluOut := op1 << shamt }
+    is(ALU_SLT)  { aluOut := (op1.asSInt < op2.asSInt).asUInt }
+    is(ALU_SLTU) { aluOut := (op1 < op2).asUInt }
+    is(ALU_XOR)  { aluOut := op1 ^ op2 }
+    is(ALU_SRL)  { aluOut := op1 >> shamt }
+    is(ALU_SRA)  { aluOut := (op1.asSInt >> shamt).asUInt }
+    is(ALU_OR)   { aluOut := op1 | op2 }
+    is(ALU_AND)  { aluOut := op1 & op2 }
+    is(ALU_ADDW) { aluOut := sext32(op1(31, 0) + op2(31, 0)) }
+    is(ALU_SUBW) { aluOut := sext32(op1(31, 0) - op2(31, 0)) }
+    is(ALU_SLLW) { aluOut := sext32(op1(31, 0) << shamtW) }
+    is(ALU_SRLW) { aluOut := sext32(op1(31, 0) >> shamtW) }
+    is(ALU_SRAW) { aluOut := sext32((op1(31, 0).asSInt >> shamtW).asUInt) }
+  }
+
+  val pcPlus4 = pc + 4.U
+  val pcTarget = pc + imm
+  val jalrTarget = aluOut & (~1.U(64.W))
+  val nextPC = MuxLookup(c.pcSel, pcPlus4)(Seq(
+    0.U -> pcPlus4, 1.U -> pcTarget, 2.U -> jalrTarget))
+  when(!c.halt) { pc := nextPC }
+
+  // 访存
+  io.dmem.addr  := aluOut
+  io.dmem.wdata := rs2Data
+  io.dmem.wen   := c.memWen
+  io.dmem.ren   := c.memRen
+  io.dmem.size  := c.memSize
+
+  // 装载符号/零扩展（tb 已把原始位移到 LSB 并零扩展）
+  val loadRaw = io.dmem.rdata
+  val loadData = MuxLookup(funct3, loadRaw)(Seq(
+    0.U -> Cat(Fill(56, loadRaw(7)), loadRaw(7, 0)),    // lb
+    1.U -> Cat(Fill(48, loadRaw(15)), loadRaw(15, 0)),  // lh
+    2.U -> Cat(Fill(32, loadRaw(31)), loadRaw(31, 0)),  // lw
+    3.U -> loadRaw,                                     // ld
+    4.U -> Cat(0.U(56.W), loadRaw(7, 0)),               // lbu
+    5.U -> Cat(0.U(48.W), loadRaw(15, 0)),              // lhu
+    6.U -> Cat(0.U(32.W), loadRaw(31, 0))))             // lwu
+
+  val wbData = MuxLookup(c.wbSel, aluOut)(Seq(
+    0.U -> aluOut, 1.U -> loadData, 2.U -> pcPlus4))
+
+  val rfWenEff = c.rfWen && rdAddr =/= 0.U
+  when(rfWenEff) { rf(rdAddr) := wbData }
+
+  io.commit.valid := true.B
+  io.commit.pc    := pc
+  io.commit.instr := inst
+  io.commit.rd    := Mux(rfWenEff, rdAddr, 0.U)
+  io.commit.wen   := rfWenEff
+  io.commit.wdata := Mux(rfWenEff, wbData, 0.U)
+  io.halted       := c.halt
+}
+
+// ---- 顶层：连接控制通路与数据通路 ----
+class ECore(resetVector: BigInt = 0x80000000L) extends Module {
+  val io  = IO(new ECoreIO)
+  val ctl = Module(new ECoreControl)
+  val dp  = Module(new ECoreDatapath(resetVector))
+
+  ctl.io.fromDat := dp.io.toCtl
+  dp.io.fromCtl  := ctl.io.toDat
+
+  io.imem.addr   := dp.io.imem.addr
+  dp.io.imem.rdata := io.imem.rdata
+  io.dmem.addr   := dp.io.dmem.addr
+  io.dmem.wdata  := dp.io.dmem.wdata
+  io.dmem.wen    := dp.io.dmem.wen
+  io.dmem.ren    := dp.io.dmem.ren
+  io.dmem.size   := dp.io.dmem.size
+  dp.io.dmem.rdata := io.dmem.rdata
+
+  io.commit := dp.io.commit
+  io.halted := dp.io.halted
+}
