@@ -17,7 +17,7 @@
 | docs/specs/comm-storage.md + ADR-0002 | 完成 | 30 章：三平面 NoC、Directory 一致性、LLC、LPDDR5X-8533、DMA/IOMMU、TSN/GTU、ECC/CDC、五大自主 IP；带宽与一致性参数待 R1 建模复核 |
 | docs/specs/ 其余模块规格 | 未开始 | M0 剩余：ecore / rtcore / pcore / npu |
 | hardware/（子目录） | 部分 RTL | noc/memory/peripherals/media/lib 五域骨架 + 分域 README（76da1f6）；**cores/ecore 有 Stage0 单周期 RV64I RTL**（f3a3518）；mill 构建链已通（build.mill + Chisel 7.17.0） |
-| verification/（含 benches/xcore） | 部分建成 | **verilator/ecore tb + 手工汇编冒烟测试已跑通**（PASS 11 commits）；difftest/riscv-tests/formal 待建（riscv-tests 需交叉编译器） |
+| verification/（含 benches/xcore） | 部分建成 | verilator/ecore tb 冒烟 PASS(11)；**difftest RV64I ISS 参考模型 + 全指令 directed test 差分 PASS(94)**；riscv-tests/formal 待建（需交叉编译器） |
 | software/ | 骨架 | 交叉编译器未装，编译类工作阻塞 |
 | models/ | 骨架 | Wolfram/uv 可用；CUDA 待装 |
 | scripts/、third_party/ | 骨架 | 按需填充 |
@@ -41,6 +41,7 @@
 
 | 提交 | 内容 |
 |---|---|
+| 19a1019 | 修复 W 扩展 sext32 缺陷 + RV64I 全指令 ISS 差分覆盖（PASS 94）+ ADR-0003 增补 |
 | f3a3518 | E-Core Stage0 单周期 RV64I 核 + Verilator 冒烟测试通过 + ADR-0003 + mill 构建链 |
 | 3ee1fec | dashboard 可视化看板（设计目标 + 项目进展，Vite + 原生 TS，11 文件 +2014 行） |
 | 304c41c | progress：通信存储收尾 STATUS 更新 + 第 3 篇日志 |
