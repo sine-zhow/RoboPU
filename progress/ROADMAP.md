@@ -1,6 +1,6 @@
 # 开发路线图（ROADMAP）
 
-> 依据根 `README.md` 设计方案（RoboRV-X1 基线）、`docs/specs/xcore.md`（X1+ 探索）与 `docs/specs/comm-storage.md`（通信与存储系统，ADR-0002）。
+> 依据根 `README.md` 设计方案（RoboRV-X1 基线）、`docs/specs/xcore.md`（X1+ 探索）、`docs/specs/comm-storage.md`（通信与存储系统，ADR-0002）与 `docs/specs/compute-cores.md`（计算核心工作说明书，ADR-0004）。
 > 里程碑的「完成判据」全部要求可复查证据；状态快照见 `STATUS.md`，逐次记录见 `log/`。
 > 计划变更须写明原因；重大取舍另立 `docs/adr/`。
 
@@ -38,3 +38,4 @@
 |---|---|---|
 | 2026-12-16 | 初版：M0～M6 主线 + R1～R4 支线 | 依据已入库的设计方案与 X-Core 规格建立计划基线 |
 | 2026-12-16 | M0 范围纳入通信与存储系统规格（comm-storage.md + ADR-0002）；内存设计目标升级为 LPDDR5X-8533（X1+ 流量预算 67 GB/s 驱动，基线可降速）；hardware/ 五域细化子目录骨架 | 用户补充通信/存储/互联/数据搬运设计信息；6400 在高负载下利用率 93.47% 无裕量 |
+| 2026-12-19 | M0 纳入计算核心工作说明书（compute-cores.md + ADR-0004，29 章 18 模块）；X1+ 典型功耗目标落定 30W 全配置（ADR-0001 条件分支）；内存维持 ADR-0002 的 8533（原稿 6400 作基线/降速档） | 用户补充计算核心模块设计工作说明书；70 GB/s 预算下 6400 利用率 97.7% 无裕量 |

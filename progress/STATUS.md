@@ -1,21 +1,22 @@
 # 当前状态（STATUS）
 
-> 更新日期：2026-12-18 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；E-Core Stage0 RTL 已跑通（M1 前置）**
+> 更新日期：2026-12-19 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；E-Core Stage0 RTL 已跑通（M1 前置）**
 > 维护协议见 `README.md`；本文件就地覆盖更新，历史见 `log/`。
 
 ## 里程碑进度
 
-- 主线：M0 进行中（总体方案、X-Core、通信与存储规格已成文；ecore/rtcore/pcore/npu 分模块规格未开始），M1～M6 未开始。**E-Core Stage0 单周期 RV64I 核已实现并过 Verilator 冒烟（f3a3518）**，为 M1 打前站。
+- 主线：M0 进行中（总体方案、X-Core、通信与存储、计算核心工作说明书规格已成文；ecore/rtcore/pcore/npu 详细微架构规格未开始），M1～M6 未开始。**E-Core Stage0 单周期 RV64I 核已实现并过 Verilator 冒烟（f3a3518）**，为 M1 打前站。
 - 支线：R1～R4 未开始。
 
 ## 模块状态
 
 | 模块 | 状态 | 备注 |
 |---|---|---|
-| 总体设计方案（根 README.md） | 完成 | 18 章 + 附录 A（X-Core）+ 附录 B（通信与存储），提交 c3c12cb / 493b68d / 76da1f6 |
+| 总体设计方案（根 README.md） | 完成 | 18 章 + 附录 A（X-Core）+ 附录 B（通信与存储）+ 附录 C（计算核心），提交 c3c12cb / 493b68d / 76da1f6 / ba042d0 |
 | docs/specs/xcore.md + ADR-0001 | 完成 | X-Core 规格为设计目标，待 R2 DSE 验证 |
 | docs/specs/comm-storage.md + ADR-0002 | 完成 | 30 章：三平面 NoC、Directory 一致性、LLC、LPDDR5X-8533、DMA/IOMMU、TSN/GTU、ECC/CDC、五大自主 IP；带宽与一致性参数待 R1 建模复核 |
-| docs/specs/ 其余模块规格 | 未开始 | M0 剩余：ecore / rtcore / pcore / npu |
+| docs/specs/compute-cores.md + ADR-0004 | 完成 | 29 章 18 模块工作说明书：七域异构、M/T/O/R 指标分级、接口规范、任务矩阵、30W 功耗（落定 ADR-0001）、内存维持 8533（ADR-0002）；待 R1 复核功耗/带宽口径 |
+| docs/specs/ 其余模块规格 | 部分 | 系统级 compute-cores.md 已覆盖全部计算模块；详细微架构规格 M0 剩余：ecore / rtcore / pcore / npu |
 | hardware/（子目录） | 部分 RTL | noc/memory/peripherals/media/lib 五域骨架 + 分域 README（76da1f6）；**cores/ecore 有 Stage0 单周期 RV64I RTL**（f3a3518）；mill 构建链已通（build.mill + Chisel 7.17.0） |
 | verification/（含 benches/xcore） | 部分建成 | verilator/ecore tb 冒烟 PASS(11)；**difftest RV64I ISS 参考模型 + 全指令 directed test 差分 PASS(94)**；riscv-tests/formal 待建（需交叉编译器） |
 | software/ | 骨架 | 交叉编译器未装，编译类工作阻塞 |
@@ -41,6 +42,7 @@
 
 | 提交 | 内容 |
 |---|---|
+| ba042d0 | 计算核心模块设计工作说明书（29 章 18 模块）+ ADR-0004 + README 附录 C |
 | 19a1019 | 修复 W 扩展 sext32 缺陷 + RV64I 全指令 ISS 差分覆盖（PASS 94）+ ADR-0003 增补 |
 | f3a3518 | E-Core Stage0 单周期 RV64I 核 + Verilator 冒烟测试通过 + ADR-0003 + mill 构建链 |
 | 3ee1fec | dashboard 可视化看板（设计目标 + 项目进展，Vite + 原生 TS，11 文件 +2014 行） |
