@@ -24,7 +24,7 @@ RoboPU/
 ├── README.md               # 本文档：架构方案 + 仓库指南
 ├── docs/                   # 设计文档、模块规格、架构决策记录（ADR）
 │   ├── adr/
-│   ├── specs/              #   模块规格（xcore.md 超高性能核心、comm-storage.md 通信与存储系统等）
+│   ├── specs/              #   模块规格（xcore.md 超高性能核心、comm-storage.md 通信与存储、compute-cores.md 计算核心工作说明书等）
 │   └── references/
 ├── progress/               # 开发进展记录（Agent 自主维护，协议见 progress/README.md）
 │   ├── ROADMAP.md          #   开发计划：主线里程碑 M0~M6 + 研究支线 R1~R4
@@ -96,6 +96,7 @@ RoboPU/
 18. [设计优先级与结论](#十八设计优先级与结论)
 附录 A. [X-Core 超高性能核心（RoboRV-X1+ 演进探索）](#附录-ax-core-超高性能核心roborv-x1-演进探索)
 附录 B. [通信与存储系统架构（三平面 NoC / 一致性 / 内存 / 实时通信）](#附录-b通信与存储系统架构三平面-noc--一致性--内存--实时通信)
+附录 C. [计算核心模块设计工作说明书（七域异构 / 18 模块 / M-T-O-R 分级）](#附录-c计算核心模块设计工作说明书七域异构--18-模块--m-t-o-r-分级)
 
 ---
 
@@ -1513,3 +1514,52 @@ SECDED 为主（RT TCM/Safety SRAM/L2/L3/描述符 RAM 等，分区保护表见 
 | **RoboNet** | Ethernet、TSN、EtherCAT、CAN FD、定时发送、实时流量调度 |
 
 长期竞争力不押在更大 ROB/更宽向量/更高 TOPS，而在让多速率、多协议、多时间约束、多一致性要求的模块在有限带宽/面积/功耗下正确、高效、低延迟且可预测地协同。自研 vs 采购完整分界与 14 阶段模块开发顺序见 spec §26～29。
+---
+
+## 附录 C：计算核心模块设计工作说明书（七域异构 / 18 模块 / M-T-O-R 分级）
+
+> 完整工作说明书（29 章）见 [`docs/specs/compute-cores.md`](docs/specs/compute-cores.md)；关键决策见 [`docs/adr/0004-compute-cores-architecture.md`](docs/adr/0004-compute-cores-architecture.md)。本附录是全部计算核心与加速模块的职责、指标分级与协同约束摘要，与附录 A（X-Core 微架构）、附录 B（通信存储）互补。
+
+### C.1 设计原则与指标分级
+
+所有计算模块的设计指标必须服务于模块的实际工作目的，而不是所有模块都追求最高主频、最大 IPC、最大算力和最复杂的微架构。指标分四级：**M** 必须实现（不满足不能验收）、**T** 设计目标（可经评审调整）、**O** 可选、**R** 研究（实验验证收益后再定）；并区分 Peak / Sustained / Worst-Case 性能。各核主验收指标不同：X-Core 单线程任务完成时间、P-Core 多线程持续吞吐、E-Core 单位任务能耗、RT-Core 最坏执行时间、NPU 实际模型推理性能、Safety-Core 可靠性与故障响应。**本文频率/面积/功耗/延迟均为架构阶段目标或预算，非流片验证数据。**
+
+### C.2 七计算域与 18 模块
+
+| 计算域 | 模块（数量 / 状态） |
+|---|---|
+| 高性能通用计算域 | CPU-X(1,M)、CPU-P(4,M)、CPU-E(4,M) |
+| 实时计算域 | CPU-RT(4,M) |
+| 安全与管理域 | CPU-S(2 物理核锁步,M)、CTRL-PMU(1,M) |
+| 人工智能计算域 | ACC-NPU(1 集群 4 子阵列,M)、CTRL-AIC(1,M，属 NPU) |
+| 感知计算域 | ACC-ISP(2,M)、ACC-IPE(1,M)、ACC-DSP(1,T)、ACC-VCU(1,T) |
+| 专用数学计算域 | ACC-RMU(1,R)、ACC-MFU(1,O) |
+| 图形（可选） | ACC-GPU(0～1,O) |
+
+ACC-VPU 属 CPU 内部执行单元；CTRL-RCE（实时通信）、CTRL-DMA（多通道数据搬运）为通信/搬运引擎。基准 **15 个主要 CPU 物理核心**（1X+4P+4E+4RT+2Safety），因 Safety 双核锁步提供 **14 个独立逻辑执行上下文**。PMU 等管理微控制器不计入对外公布核心数，但面积/功耗计入整芯片预算。
+
+### C.3 各核心一句话定位与关键指标
+
+| 模块 | 定位 | 关键指标 |
+|---|---|---|
+| X-Core | 最短时间完成最复杂串行计算 | RV64GCV 乱序 8-wide，3.0 GHz，ROB 384～512，RVV 2×256，L2 2～4 MiB，4～7 W |
+| P-Core | 高持续吞吐完成并行通用计算 | 乱序 4～6-wide，2.0～2.5 GHz，RVV 2×256，L2 1 MiB/核，集群 5 W |
+| E-Core | 最低合理能耗维持系统运行 | 双发射顺序，1.2～1.5 GHz，VLEN 256/DLEN 128，共享 L2 2 MiB，集群 1.5 W |
+| RT-Core | 关键周期计算在截止时间前完成 | RV64IMAFDC 顺序，600 MHz 固定，TCM 128+256 KiB/核 SECDED，共享 4 MiB RT SRAM，WCET+Blocking+Interference≤Deadline |
+| Safety-Core | 独立承担系统健康与故障管理 | RV32IMAC 双核锁步，独立 Boot ROM/SRAM/时钟/电源/复位域，按 FTTI 定响应时间 |
+| NPU | 高能效完成大规模 AI 推理 | 4×64×64 INT8 @1 GHz，32 TOPS 级，16 MiB SRAM，Batch=1 优先，5.5 W |
+| VPU | 高效通用向量/数值计算 | RVV 1.0，VLEN 256/ELEN 64，X/P 2×256、E 1×128；应用核合计 FP64 232 / FP32 464 GFLOPS |
+
+### C.4 功耗与内存预算（与 ADR 衔接）
+
+- **功耗**：X1+ 典型综合功耗目标上调至约 **30 W**（已分配 28.1 W + 预留 1.9 W），落定 ADR-0001 条件分支——散热允许 30 W 保留完整 1X+4P+4E+4RT+2Safety；若仍约束 25 W 则按 ADR-0001 用 1X+3P+4E 并实施整芯片动态功耗管理（见 §13 与附录 A.7）。RMU/MFU/GPU 未计入，可选模块进入正式设计须重新评审功耗。
+- **内存**：维持 ADR-0002 的 **LPDDR5X-8533 128 bit**（峰值 136.53 GB/s，70% 有效 95.57 GB/s）；70 GB/s 综合预算利用率约 73.2%。LPDDR5X-6400（102.4 GB/s）作基线 X1/低成本降速档，70 GB/s 下利用率约 97.7% 无裕量。本文原始稿以 6400 为基准，集成时按 ADR-0002 上调（详见 compute-cores.md §24.2）。
+- **片上存储**：合计超过 50 MiB（L3 16 + NPU 16 + RT 5.5 + 各级 L2 等），需专门 SRAM 面积/漏电/访问时序分析。
+
+### C.5 协同与接口约束
+
+统一任务描述符（14 字段，地址须明确 PA/VA/IOVA）、统一任务状态机（CREATED→QUEUED→READY→RUNNING→COMPLETED/ERROR/TIMEOUT/CANCELLED）、统一数据交换（**原始采集时间 ≠ 算法完成时间**）、统一单位/坐标系/内存排列。任务分配矩阵以 ◎○△— 标注首选/辅助/可执行/不建议；四条工作流（视觉感知、运动计算、传感器融合、AI 自主）明确各模块职责边界。RT-Core 不依赖共享 DRAM 带宽预算与 Linux/NPU 调度；高层计算结果须带时间戳与有效期，RT 按预定义行为处理数据未更新。
+
+### C.6 架构阶段关键问题
+
+P0（主架构冻结前解决）：8-wide XC1 收益、P-Core 双 256 FMA 与 5 W 预算、RT 600 MHz 真实 WCET、32 TOPS NPU 与 128 bit 内存匹配、多摄像头/AI/存储带宽竞争、30 W 热闭合、实时域与高性能域最大干扰、安全域独立性与功能安全指标、应用核 ISA 与 OS 调度兼容。P1（详细微架构冻结前）：E-Core 统一 VLEN 开销、NPU 16 MiB SRAM 拐点、独立 DSP vs 低功耗 RVV、RMU 端到端收益、>50 MiB 片上存储成本。完整 ISSUE-001～014 见 compute-cores.md §28。
