@@ -66,37 +66,32 @@ static uint32_t imem_read(uint64_t addr) {
 }
 
 // 返回零扩展原始位（已移到 LSB）；符号扩展由核内按 funct3 完成。
+// 字节粒度读：可跨 64 位字边界（与 tb_ecore_rvtests.cpp 同一存储契约）。
 static uint64_t dmem_read(uint64_t addr, uint32_t size) {
   if (addr < DMEM_BASE) return 0;
   uint64_t off = addr - DMEM_BASE;
-  size_t idx = (size_t)(off >> 3);
-  if (idx >= DMEM_WORDS) return 0;
-  uint64_t word = dmem[idx];
-  unsigned bo = (unsigned)(off & 7);
-  switch (size) {
-    case 0: return (uint8_t)(word >> (8 * bo));
-    case 1: return (uint16_t)(word >> (8 * bo));
-    case 2: return (uint32_t)(word >> (8 * bo));
-    default: return word;
+  unsigned width = 1u << size; // 0=byte 1=half 2=word 3=dword
+  if (off + width > DMEM_WORDS * 8) return 0;
+  uint64_t v = 0;
+  for (unsigned i = 0; i < width; i++) {
+    uint64_t b = off + i;
+    v |= (uint64_t)((dmem[b >> 3] >> (8 * (b & 7))) & 0xFF) << (8 * i);
   }
+  return v;
 }
-
 static void dmem_write(uint64_t addr, uint64_t wdata, uint32_t size) {
   if (addr < DMEM_BASE) return;
   uint64_t off = addr - DMEM_BASE;
-  size_t idx = (size_t)(off >> 3);
-  if (idx >= DMEM_WORDS) return;
-  unsigned bo = (unsigned)(off & 7);
-  uint64_t mask;
-  switch (size) {
-    case 0: mask = 0xFFULL << (8 * bo); break;
-    case 1: mask = 0xFFFFULL << (8 * bo); break;
-    case 2: mask = 0xFFFFFFFFULL << (8 * bo); break;
-    default: mask = ~0ULL; break;
+  unsigned width = 1u << size;
+  if (off + width > DMEM_WORDS * 8) return;
+  for (unsigned i = 0; i < width; i++) {
+    uint64_t b = off + i;
+    size_t idx = (size_t)(b >> 3);
+    unsigned bo = (unsigned)(b & 7);
+    uint64_t byte = (wdata >> (8 * i)) & 0xFF;
+    dmem[idx] = (dmem[idx] & ~(0xFFULL << (8 * bo))) | (byte << (8 * bo));
   }
-  dmem[idx] = (dmem[idx] & ~mask) | (wdata & mask);
 }
-
 int main(int argc, char** argv) {
   if (argc < 3) {
     fprintf(stderr, "usage: %s <program.hex> <expected.trace>\n", argv[0]);

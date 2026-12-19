@@ -19,6 +19,7 @@ project/target/
 
 # ---- Verilator / 仿真 ----
 obj_dir/
+obj_dir_rv/
 *.vcd
 *.fst
 *.vcd.gz
