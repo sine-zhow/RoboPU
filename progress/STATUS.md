@@ -1,6 +1,6 @@
 # 当前状态（STATUS）
 
-> 更新日期：2026-12-19 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；E-Core Stage0 RTL 已跑通（M1 前置）**
+> 更新日期：2026-12-19 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；E-Core Stage0 RV64I 回归全绿（rv64ui 55/55，M1 前置）**
 > 维护协议见 `README.md`；本文件就地覆盖更新，历史见 `log/`。
 
 ## 里程碑进度
@@ -18,8 +18,8 @@
 | docs/specs/compute-cores.md + ADR-0004 | 完成 | 29 章 18 模块工作说明书：七域异构、M/T/O/R 指标分级、接口规范、任务矩阵、30W 功耗（落定 ADR-0001）、内存维持 8533（ADR-0002）；待 R1 复核功耗/带宽口径 |
 | docs/specs/ 其余模块规格 | 部分 | 系统级 compute-cores.md 已覆盖全部计算模块；详细微架构规格 M0 剩余：ecore / rtcore / pcore / npu |
 | hardware/（子目录） | 部分 RTL | noc/memory/peripherals/media/lib 五域骨架 + 分域 README（76da1f6）；**cores/ecore 有 Stage0 单周期 RV64I RTL**（f3a3518）；mill 构建链已通（build.mill + Chisel 7.17.0） |
-| verification/（含 benches/xcore） | 部分建成 | verilator/ecore tb 冒烟 PASS(11)；**difftest RV64I ISS 参考模型 + 全指令 directed test 差分 PASS(94)**；riscv-tests/formal 待建（需交叉编译器） |
-| software/ | 骨架 | 交叉编译器未装，编译类工作阻塞 |
+| verification/（含 benches/xcore） | 部分建成 | verilator/ecore 冒烟 PASS(11)；difftest ISS 差分 PASS(94)；**riscv-tests rv64ui 全量 55/55 PASS（最小 CSR-free env + tohost tb，ADR-0005）**；QEMU 差分/formal 待建 |
+| software/ | 骨架 | 交叉编译器已装（gcc-riscv64-unknown-elf 14.2.0，2026-12-19）；bootrom/firmware 未开始 |
 | models/ | 骨架 | Wolfram/uv 可用；CUDA 待装 |
 | scripts/、third_party/ | 骨架 | 按需填充 |
 | progress/ 进展记录体系 | 完成 | 协议 + ROADMAP + STATUS + 日志；README/AGENTS.md 已挂接 |
@@ -29,12 +29,12 @@
 
 | 阻塞 | 影响 | 解除条件 |
 |---|---|---|
-| RISC-V 交叉编译器未安装 | M1 difftest、M2 软件测试 | 用户批准安装（AGENTS.md 待安装清单） |
+| ~~RISC-V 交叉编译器未安装~~ | — | 已解除（2026-12-19 用户 apt 安装 gcc-riscv64-unknown-elf 14.2.0） |
 | CUDA Toolkit 未安装 | models/cuda 实验 | 用户批准安装 |
 
 ## 下一步（按优先级）
 
-1. E-Core 扩展：M/A/C 指令（Stage1～3）+ ecore 规格成文；toolchain 解除后跑 rv64ui 全量回归 + QEMU 差分（当前阻塞于交叉编译器）。
+1. E-Core 扩展：M/A/C 指令（Stage1～3，rv64um/ua/uc 回归跟进）+ ecore 规格成文；QEMU commit 迹差分框架（当前回归靠官方测试自检）。
 2. M1 准备：`hardware/lib/` 接口草案（fifo/arbiter/ecc/cdc/crc/bus 子目录已就位）+ mill 构建定义；内部总线选型（TileLink vs AXI）如需偏离 comm-storage 约定另立 ADR。
 3. R1：用 Wolfram/uv 复核 X-Core 峰值算力/功耗预算，以及 comm-storage 的 67 GB/s 流量模型与 8533 带宽结论。
 
@@ -42,6 +42,7 @@
 
 | 提交 | 内容 |
 |---|---|
+| 09c3c1a | riscv-tests rv64ui 全量回归 55/55 PASS（最小 CSR-free env + tohost tb + 存储模型修复）+ ADR-0005 |
 | ba042d0 | 计算核心模块设计工作说明书（29 章 18 模块）+ ADR-0004 + README 附录 C |
 | 19a1019 | 修复 W 扩展 sext32 缺陷 + RV64I 全指令 ISS 差分覆盖（PASS 94）+ ADR-0003 增补 |
 | f3a3518 | E-Core Stage0 单周期 RV64I 核 + Verilator 冒烟测试通过 + ADR-0003 + mill 构建链 |
