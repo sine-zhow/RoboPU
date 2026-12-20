@@ -24,7 +24,7 @@ RoboPU/
 ├── README.md               # 本文档：架构方案 + 仓库指南
 ├── docs/                   # 设计文档、模块规格、架构决策记录（ADR）
 │   ├── adr/
-│   ├── specs/              #   模块规格（xcore.md 超高性能核心、comm-storage.md 通信与存储、compute-cores.md 计算核心工作说明书等）
+│   ├── specs/              #   模块规格（xcore.md 超高性能核心、comm-storage.md 通信与存储、compute-cores.md 计算核心工作说明书、os-architecture.md 操作系统架构等）
 │   └── references/
 ├── progress/               # 开发进展记录（Agent 自主维护，协议见 progress/README.md）
 │   ├── ROADMAP.md          #   开发计划：主线里程碑 M0~M6 + 研究支线 R1~R4
@@ -97,6 +97,7 @@ RoboPU/
 附录 A. [X-Core 超高性能核心（RoboRV-X1+ 演进探索）](#附录-ax-core-超高性能核心roborv-x1-演进探索)
 附录 B. [通信与存储系统架构（三平面 NoC / 一致性 / 内存 / 实时通信）](#附录-b通信与存储系统架构三平面-noc--一致性--内存--实时通信)
 附录 C. [计算核心模块设计工作说明书（七域异构 / 18 模块 / M-T-O-R 分级）](#附录-c计算核心模块设计工作说明书七域异构--18-模块--m-t-o-r-分级)
+附录 D. [操作系统架构（三域 AMP：Linux SMP + Zephyr ×4 + 独立 Safety 监控）](#附录-d操作系统架构三域-amplinux-smp--zephyr-4--独立-safety-监控)
 
 ---
 
@@ -1563,3 +1564,37 @@ ACC-VPU 属 CPU 内部执行单元；CTRL-RCE（实时通信）、CTRL-DMA（多
 ### C.6 架构阶段关键问题
 
 P0（主架构冻结前解决）：8-wide XC1 收益、P-Core 双 256 FMA 与 5 W 预算、RT 600 MHz 真实 WCET、32 TOPS NPU 与 128 bit 内存匹配、多摄像头/AI/存储带宽竞争、30 W 热闭合、实时域与高性能域最大干扰、安全域独立性与功能安全指标、应用核 ISA 与 OS 调度兼容。P1（详细微架构冻结前）：E-Core 统一 VLEN 开销、NPU 16 MiB SRAM 拐点、独立 DSP vs 低功耗 RVV、RMU 端到端收益、>50 MiB 片上存储成本。完整 ISSUE-001～014 见 compute-cores.md §28。
+
+---
+
+## 附录 D：操作系统架构（三域 AMP：Linux SMP + Zephyr ×4 + 独立 Safety 监控）
+
+> 完整规格（18 章）见 [`docs/specs/os-architecture.md`](docs/specs/os-architecture.md)；关键决策见 [`docs/adr/0006-os-amp-architecture.md`](docs/adr/0006-os-amp-architecture.md)。本附录回答「在这颗 SoC 上运行的操作系统如何分配核心、设置进程线程、管理内存、设置总线、处理中断」，与附录 A（X-Core）、B（通信存储）、C（计算核心职责）衔接。适用 X1+ 全配置；基线 X1 差异见规格 §1.3。
+
+### D.1 三域拓扑
+
+| 域 | OS/固件 | 核 | ISA | 内存载体 |
+|---|---|---|---|---|
+| 应用域 | OpenSBI + Linux SMP（PREEMPT_RT 软实时补充） | 1X+4P+4E（9 hart） | RV64GCV | LPDDR5X（Sv39/Sv48）+ CMA + IOMMU |
+| 实时域 | Zephyr ×4 实例（每核一实例，AMP 非 SMP） | 4×RT-Core | RV64IMAFDC（无 V） | I/D-TCM + 4 MiB RT SRAM；PMP 静态分区 |
+| 安全域 | 独立裸机监控固件（循环执行体） | 2×Safety 锁步（1 上下文） | RV32IMAC | 独立 SRAM（ECC），硬件隔离 |
+
+铁律：RT/Safety 存活不依赖 Linux；Safety 有最高优先级故障处置权；跨域共享数据固定大小缓冲 + 时间戳 + 有效期；Linux 设备树仅含 9 hart。
+
+### D.2 五问速查
+
+| 问题 | 设计答案 |
+|---|---|
+| 核心分配 | X-Core 专核串行关键路径（MPC/规划/SLAM，SCHED_DEADLINE/FIFO + cpuset critical）；P-Core 吞吐（感知/ROS 2）；E-Core housekeeping（日志/遥测/中断下半部）；RT0 中央 1 kHz 控制链、RT1 实时通信（EtherCAT/TSN 经 RCE）、RT2 高频估计、RT3 冗余/并行；Safety 锁步监控；RCE/PMU 各自固件 |
+| 进程与线程 | Linux：cgroup v2 cpuset 四分区 + EAS 容量不对称调度（VLEN 统一 256 → 向量线程可迁移）+ SCHED_DEADLINE 带宽预留 + nohz_full；RT：全静态线程 + 时间触发调度表（1 kHz 阶段预算 60/150/400/120/170/100 μs）+ 优先级嵌套有界 + 控制周期零动态分配/零缺页；Safety：固定循环执行体 |
+| 内存管理 | 物理分区（TCM/RT SRAM/Safety SRAM/共享 SRAM/DRAM）+ reserved-memory no-map；Linux Sv39/Sv48 + CMA + 2 MiB 大页 + RISC-V IOMMU（每设备页表）；RT PMP 静态零缺页、关键代码驻 TCM（footprint 超预算构建失败）；跨域 non-cacheable 无锁环 + 门铃 + 统一数据交换头；PMP+IOMMU+NoC 三重隔离 |
+| 总线设置 | 三平面 NoC 拓扑硬件定；OS 配置 RMU QoS（带宽 token/deadline/最小预留）、DDR 调度类、IOMMU 上下文、中断路由、NoC 访问控制窗口；RT/Safety 预留不可被 Linux 削减；安全窗口运行期不可放宽；DT 单源基线 |
+| 中断处理 | 应用域 AIA（APLIC+IMSIC）；RT 专用快速中断（<1 μs 响应、嵌套静态上限）；Safety NMI 级独立路径（锁步失配/ECC 双比特/看门狗）；mailbox 门铃跨域（Linux 侧默认 E-Core）；全局 mtime 跨域同步（PTP/TSN） |
+
+### D.3 启动与失效
+
+启动顺序：BootROM → Safety（自检 + 复位许可门控）→ PMU（电源/时钟/DDR 训练）→ RT Zephyr（TCM 装载，安全空闲态）→ RCE → OpenSBI/U-Boot/Linux → rpmsg → 使能握手。Linux 崩溃重启不重置 RT 域；故障→Safety 在 FTTI 内安全态（不经过任何 OS）。
+
+### D.4 现状声明
+
+本附录为设计提案（v0.1），T 级参数待评审冻结。当前 RTL 仅 E-Core Stage0 RV64I（rv64ui 55/55，ADR-0003/0005），Linux SMP/AMP 启动按架构目标定义、尚不可运行；P0 开放问题：E-Core ISA 达标（ISSUE-013）、RT 600 MHz WCET 证明（ISSUE-004）。验证路径 V0 QEMU 模型 → V1 Verilator 最小 SoC → V2 域隔离/故障注入 → V3 WCET 实测 → V4 FPGA/硅后。
