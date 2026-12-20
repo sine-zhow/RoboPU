@@ -1,11 +1,11 @@
 # 当前状态（STATUS）
 
-> 更新日期：2026-12-19 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；E-Core Stage0 RV64I 回归全绿（rv64ui 55/55，M1 前置）**
+> 更新日期：2026-12-20 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；OS 三域 AMP 架构规格成文；E-Core Stage0 RV64I 回归全绿（rv64ui 55/55，M1 前置）**
 > 维护协议见 `README.md`；本文件就地覆盖更新，历史见 `log/`。
 
 ## 里程碑进度
 
-- 主线：M0 进行中（总体方案、X-Core、通信与存储、计算核心工作说明书规格已成文；ecore/rtcore/pcore/npu 详细微架构规格未开始），M1～M6 未开始。**E-Core Stage0 单周期 RV64I 核已实现并过 Verilator 冒烟（f3a3518）**，为 M1 打前站。
+- 主线：M0 进行中（总体方案、X-Core、通信与存储、计算核心工作说明书、OS 架构规格已成文；ecore/rtcore/pcore/npu 详细微架构规格未开始），M1～M6 未开始。**E-Core Stage0 RV64I 已实现：冒烟 PASS（f3a3518）+ rv64ui 55/55（09c3c1a）**，为 M1 打前站。
 - 支线：R1～R4 未开始。
 
 ## 模块状态
@@ -16,6 +16,7 @@
 | docs/specs/xcore.md + ADR-0001 | 完成 | X-Core 规格为设计目标，待 R2 DSE 验证 |
 | docs/specs/comm-storage.md + ADR-0002 | 完成 | 30 章：三平面 NoC、Directory 一致性、LLC、LPDDR5X-8533、DMA/IOMMU、TSN/GTU、ECC/CDC、五大自主 IP；带宽与一致性参数待 R1 建模复核 |
 | docs/specs/compute-cores.md + ADR-0004 | 完成 | 29 章 18 模块工作说明书：七域异构、M/T/O/R 指标分级、接口规范、任务矩阵、30W 功耗（落定 ADR-0001）、内存维持 8533（ADR-0002）；待 R1 复核功耗/带宽口径 |
+| docs/specs/os-architecture.md + ADR-0006 | 完成 | 18 章三域 AMP：Linux SMP 9 hart（cpuset/EAS/SCHED_DEADLINE）+ Zephyr×4 每核一实例 + Safety 裸机；跨域无锁环协议、中断分域、总线配置权、启动顺序；设计提案 v0.1，T 级参数待冻结，OS-001～010 开放 |
 | docs/specs/ 其余模块规格 | 部分 | 系统级 compute-cores.md 已覆盖全部计算模块；详细微架构规格 M0 剩余：ecore / rtcore / pcore / npu |
 | hardware/（子目录） | 部分 RTL | noc/memory/peripherals/media/lib 五域骨架 + 分域 README（76da1f6）；**cores/ecore 有 Stage0 单周期 RV64I RTL**（f3a3518）；mill 构建链已通（build.mill + Chisel 7.17.0） |
 | verification/（含 benches/xcore） | 部分建成 | verilator/ecore 冒烟 PASS(11)；difftest ISS 差分 PASS(94)；**riscv-tests rv64ui 全量 55/55 PASS（最小 CSR-free env + tohost tb，ADR-0005）**；QEMU 差分/formal 待建 |
@@ -42,6 +43,7 @@
 
 | 提交 | 内容 |
 |---|---|
+| 72c1157 | OS 三域 AMP 架构规格（os-architecture.md 18 章 + ADR-0006 + README 附录 D + 第 8 篇日志） |
 | 09c3c1a | riscv-tests rv64ui 全量回归 55/55 PASS（最小 CSR-free env + tohost tb + 存储模型修复）+ ADR-0005 |
 | ba042d0 | 计算核心模块设计工作说明书（29 章 18 模块）+ ADR-0004 + README 附录 C |
 | 19a1019 | 修复 W 扩展 sext32 缺陷 + RV64I 全指令 ISS 差分覆盖（PASS 94）+ ADR-0003 增补 |
