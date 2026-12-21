@@ -77,3 +77,13 @@ RoboRV-X1 的 E-Core 目标为 RV64IMAC 能效核。直接实现完整 ISA + 流
   - `SUITE=rv64ua bash verification/verilator/ecore/run_rvtests.sh` → **rv64ua 19/19 PASS**（先红：修改前 amoadd_w/lrsc 因非法指令停机 FAIL）。
   - 回归无退化：rv64ui 55/55、rv64um 13/13 PASS；smoke 11 commits、directed rv64i_full 94 commits PASS。
 - **遗留**：Stage3 C 扩展（rv64uc）待做；QEMU commit 迹差分框架仍未建。
+
+## 增补（2026-12-21 第 11 篇）：Stage3 —— C 扩展（RV64C 压缩指令）
+
+- **范围**：RV64C 压缩指令解压为等价 32 位指令：C.ADDI4SPN / ADDI / LI / ADDIW / ADDI16SP / LUI / SRLI / SRAI / ANDI / SUB / XOR / OR / AND / SUBW / ADDW / SLLI / J / JR / JALR / BEQZ / BNEZ / MV / ADD / EBREAK 与 C.LW / LD / SW / SD / LWSP / LDSP / SWSP / SDSP。无 F/D 扩展：C.FLD / FSD / FLDSP / FSDSP 及保留编码（含 C.SLLW/SRLW 槽位）映射为非法 opcode 0x1F → halt；RV64 下 C.JAL 槽位按规范解为 C.ADDIW。
+- **设计**：新增纯组合 `RvcDecompress` 对象（参照 rocket-chip `RVC.scala` 的 RV64 译码，不引入外部依赖）。数据通路取指判别 `isRvc = rawInst(1,0) =/= 3`，将压缩码展开后送入控制译码；PC 步进 `pcPlusNext = pc + Mux(isRvc, 2, 4)`，JAL/JALR 链接值同步改为 pc+len（压缩 JALR 链接 pc+2，满足 rv64uc test 36）；`commit.instr` 对压缩指令上报零扩展的 16 位原始码。
+- **testbench**：`tb_ecore_rvtests.cpp` 的 `imem_read` 改为字节粒度 4 字节读取，支持 2 字节对齐 PC 与跨 64 位字边界取指（rv64uc test 2 要求跨页取 4 字节指令，旧的 4 字节对齐假设会漏字节）。
+- **验证证据（2026-12-21 实测）**：
+  - `SUITE=rv64uc bash verification/verilator/ecore/run_rvtests.sh` → **rv64uc 1/1 PASS**（rvc 261 commits）；先红：修改前 `FAIL: ebreak/halted without tohost (commits=1)`（首条压缩指令无法译码）。
+  - 无退化：rv64ui **55/55 PASS**；rv64um **13/13 PASS**；rv64ua **19/19 PASS**；smoke 11 commits；directed `rv64i_full` 94 commits。
+- **遗留**：ecore 分模块规格与 QEMU commit 迹差分框架仍未建。

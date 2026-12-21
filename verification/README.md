@@ -9,7 +9,7 @@
 | `benches/` | 分模块 testbench（C++ / SystemVerilog），与 `hardware/` 子目录对应 |
 | `difftest/` | RTL vs QEMU 差分测试框架（参考 ysyx difftest 思路，自研适配） |
 | `riscv-tests/` | 预留骨架。官方测试源现克隆于 `reference/riscv-tests`（gitignored，与参考核同模式），经 `verilator/ecore/run_rvtests.sh` 运行，见 ADR-0005 |
-| `riscv-tests-env/` | 最小 CSR-free 测试环境（riscv_test.h + link.ld），适配官方 rv64ui/rv64um/rv64ua 测试体到 Stage0（无 M 态/CSR/陷阱） |
+| `riscv-tests-env/` | 最小 CSR-free 测试环境（riscv_test.h + link.ld），适配官方 rv64ui/rv64um/rv64ua/rv64uc 测试体到 Stage0（无 M 态/CSR/陷阱） |
 | `formal/` | 形式化验证（实时域有界延迟等性质） |
 
 ## E-Core 指令集回归（WSL 侧）
@@ -23,12 +23,14 @@ mill hardware.runMain hardware.Elaborate build          # 生成 build/ECore.sv
 bash verification/verilator/ecore/run_rvtests.sh        # 全量 rv64ui（55 测试）
 SUITE=rv64um bash verification/verilator/ecore/run_rvtests.sh  # 全量 rv64um（13 测试，M 扩展）
 SUITE=rv64ua bash verification/verilator/ecore/run_rvtests.sh  # 全量 rv64ua（19 测试，A 扩展）
+SUITE=rv64uc bash verification/verilator/ecore/run_rvtests.sh  # 全量 rv64uc（1 测试，C 扩展）
 bash verification/verilator/ecore/run_rvtests.sh add sw # 只跑指定测试
 bash verification/verilator/ecore/run.sh verification/tests/ecore/smoke_rv64i.hex verification/tests/ecore/smoke_rv64i.trace
 ```
 
 判定语义：官方测试体自检后 store 到 tohost（1=PASS，(testnum<<1)|1=FAIL），tb 监视判决；
 统一字节粒度存储模型吸收非对齐访问（RTL  misaligned 硬件支持另行验收，见 ADR-0005 D4）。
+取指为字节粒度 4 字节读取，支持 RVC 的 2 字节对齐 PC 与跨字边界取指。
 
 ## 约定
 

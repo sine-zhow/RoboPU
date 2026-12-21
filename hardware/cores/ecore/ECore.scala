@@ -41,11 +41,11 @@ class ECoreIO extends Bundle {
 
 // ---- 控制/数据通路交互 Bundle（字段无方向，使用处再包 Input/Output）----
 class CtlToDatIo extends Bundle {
-  val pcSel     = UInt(2.W) // 0=pc+4 1=pc+imm(branch/jal) 2=jalr(alu&~1)
+  val pcSel     = UInt(2.W) // 0=pc+len(4/2) 1=pc+imm(branch/jal) 2=jalr(alu&~1)
   val op1Sel    = UInt(2.W) // 0=rs1 1=pc 2=zero
   val op2Sel    = UInt(1.W) // 0=rs2 1=imm
   val aluFun    = UInt(5.W)
-  val wbSel     = UInt(2.W) // 0=alu 1=mem 2=pc+4
+  val wbSel     = UInt(2.W) // 0=alu 1=mem 2=pc+len 3=sc 结果
   val rfWen     = Bool()
   val memRen    = Bool()
   val memWen    = Bool()
@@ -240,6 +240,140 @@ class ECoreControl extends Module {
   when(!legalOp) { c.halt := true.B }
 }
 
+// ---- RVC 解压（Stage3）：把 16 位压缩指令展开为等价 32 位指令 ----
+// 仅实现 RV64C（无 F/D：C.FLD/FSD/FLDSP/FSDSP 映射为非法 opcode 0x1F/0x1F）；
+// 译码参照 reference/rocket-chip RVC.scala 的 RV64xLen 逻辑，不引入外部依赖。
+private object RvcDecompress {
+  def apply(x: UInt): UInt = {
+    val rd = x(11, 7)
+    val rs2 = x(6, 2)
+    val rs1p = Cat(1.U(2.W), x(9, 7))
+    val rs2p = Cat(1.U(2.W), x(4, 2))
+    val addi4spnImm = Cat(x(10, 7), x(12, 11), x(5), x(6), 0.U(2.W))
+    val lwImm   = Cat(x(5), x(12, 10), x(6), 0.U(2.W))
+    val ldImm   = Cat(x(6, 5), x(12, 10), 0.U(3.W))
+    val lwspImm = Cat(x(3, 2), x(12), x(6, 4), 0.U(2.W))
+    val ldspImm = Cat(x(4, 2), x(12), x(6, 5), 0.U(3.W))
+    val swspImm = Cat(x(8, 7), x(12, 9), 0.U(2.W))
+    val sdspImm = Cat(x(9, 7), x(12, 10), 0.U(3.W))
+    val luiImm  = Cat(Fill(15, x(12)), x(6, 2), 0.U(12.W))
+    val addi16spImm = Cat(Fill(3, x(12)), x(4, 3), x(5), x(2), x(6), 0.U(4.W))
+    val addiImm = Cat(Fill(7, x(12)), x(6, 2))
+    val jImm = Cat(Fill(10, x(12)), x(8), x(10, 9), x(6), x(7), x(2), x(11), x(5, 3), 0.U(1.W))
+    val bImm = Cat(Fill(5, x(12)), x(6, 5), x(2), x(11, 10), x(4, 3), 0.U(1.W))
+    val shamt = Cat(x(12), x(6, 2))
+    val x0 = 0.U(5.W); val ra = 1.U(5.W); val sp = 2.U(5.W)
+    val ill = "h1F".U(32.W) // 非法 opcode：控制通路不识别 → halt
+
+    val out = WireDefault(0.U(32.W))
+    switch(x(1, 0)) {
+      is(0.U) { // Quadrant 0
+        switch(x(15, 13)) {
+          is(0.U) { // C.ADDI4SPN（nzuimm=0 非法）
+            val opc = Mux(x(12, 5).orR, "h13".U(7.W), "h1F".U(7.W))
+            out := Cat(addi4spnImm, sp, 0.U(3.W), rs2p, opc)
+          }
+          is(1.U) { out := ill } // C.FLD（无 D 扩展）
+          is(2.U) { out := Cat(lwImm, rs1p, 2.U(3.W), rs2p, "h03".U(7.W)) } // C.LW
+          is(3.U) { out := Cat(ldImm, rs1p, 3.U(3.W), rs2p, "h03".U(7.W)) } // C.LD
+          is(5.U) { out := ill } // C.FSD（无 D 扩展）
+          is(6.U) { // C.SW
+            val hi = Cat(0.U(5.W), lwImm(6, 5))
+            out := Cat(hi, rs2p, rs1p, 2.U(3.W), lwImm(4, 0), "h23".U(7.W))
+          }
+          is(7.U) { // C.SD
+            val hi = Cat(0.U(4.W), ldImm(7, 5))
+            out := Cat(hi, rs2p, rs1p, 3.U(3.W), ldImm(4, 0), "h23".U(7.W))
+          }
+          is(4.U) { out := ill } // 保留编码
+        }
+      }
+      is(1.U) { // Quadrant 1
+        switch(x(15, 13)) {
+          is(0.U) { // C.ADDI / C.NOP
+            out := Cat(addiImm, rd, 0.U(3.W), rd, "h13".U(7.W))
+          }
+          is(1.U) { // C.ADDIW（rd=0 非法）
+            val opc = Mux(rd.orR, "h1B".U(7.W), "h1F".U(7.W))
+            out := Cat(addiImm, rd, 0.U(3.W), rd, opc)
+          }
+          is(2.U) { // C.LI
+            out := Cat(addiImm, x0, 0.U(3.W), rd, "h13".U(7.W))
+          }
+          is(3.U) { // C.ADDI16SP（rd=2/0）或 C.LUI
+            val nz = x(12) || x(6, 2).orR
+            val isSp = rd === 0.U || rd === sp
+            val me = Cat(luiImm(31, 12), rd, Mux(nz, "h37".U(7.W), "h1F".U(7.W)))
+            val addiSp = Cat(addi16spImm, rd, 0.U(3.W), rd, Mux(nz, "h13".U(7.W), "h1F".U(7.W)))
+            out := Mux(isSp, addiSp, me)
+          }
+          is(4.U) { // C.SRLI / C.SRAI / C.ANDI / 寄存器运算
+            switch(x(11, 10)) {
+              is(0.U) { out := Cat(shamt, rs1p, 5.U(3.W), rs1p, "h13".U(7.W)) } // C.SRLI
+              is(1.U) { out := (Cat(shamt, rs1p, 5.U(3.W), rs1p, "h13".U(7.W)).pad(32) | "h40000000".U(32.W)) } // C.SRAI
+              is(2.U) { out := Cat(addiImm, rs1p, 7.U(3.W), rs1p, "h13".U(7.W)) } // C.ANDI
+              is(3.U) { // C.SUB / XOR / OR / AND / SUBW / ADDW
+                val idx = Cat(x(12), x(6, 5))
+                val funct = MuxLookup(idx, 0.U(3.W))(Seq(
+                  1.U -> 4.U(3.W), 2.U -> 6.U(3.W), 3.U -> 7.U(3.W),
+                  4.U -> 0.U(3.W), 5.U -> 0.U(3.W), 6.U -> 2.U(3.W), 7.U -> 3.U(3.W)))
+                val sub = Mux(x(6, 5) === 0.U, "h40000000".U(32.W), 0.U(32.W))
+                val opc = Mux(x(12), "h3B".U(7.W), "h33".U(7.W))
+                val rtype = Cat(rs2p, rs1p, funct, rs1p, opc).pad(32) | sub
+                out := Mux(x(12) && x(6), ill, rtype) // C.SLLW/SRLW 保留编码
+              }
+            }
+          }
+          is(5.U) { // C.J
+            out := Cat(jImm(20), jImm(10, 1), jImm(11), jImm(19, 12), x0, "h6F".U(7.W))
+          }
+          is(6.U) { // C.BEQZ
+            out := Cat(bImm(12), bImm(10, 5), x0, rs1p, 0.U(3.W), bImm(4, 1), bImm(11), "h63".U(7.W))
+          }
+          is(7.U) { // C.BNEZ
+            out := Cat(bImm(12), bImm(10, 5), x0, rs1p, 1.U(3.W), bImm(4, 1), bImm(11), "h63".U(7.W))
+          }
+        }
+      }
+      is(2.U) { // Quadrant 2
+        val loadOpc = Mux(rd.orR, "h03".U(7.W), "h1F".U(7.W))
+        switch(x(15, 13)) {
+          is(0.U) { // C.SLLI
+            out := Cat(shamt, rd, 1.U(3.W), rd, "h13".U(7.W))
+          }
+          is(1.U) { out := ill } // C.FLDSP（无 D 扩展）
+          is(2.U) { // C.LWSP（rd=0 非法）
+            out := Cat(lwspImm, sp, 2.U(3.W), rd, loadOpc)
+          }
+          is(3.U) { // C.LDSP（rd=0 非法）
+            out := Cat(ldspImm, sp, 3.U(3.W), rd, loadOpc)
+          }
+          is(4.U) { // C.JR / C.MV / C.EBREAK / C.JALR / C.ADD
+            val mv = Cat(rs2, x0, 0.U(3.W), rd, "h33".U(7.W))
+            val add = Cat(rs2, rd, 0.U(3.W), rd, "h33".U(7.W))
+            val jr = Cat(rs2, rd, 0.U(3.W), x0, "h67".U(7.W))
+            val jrMv = Mux(rs2.orR, mv, Mux(rd.orR, jr, ill))
+            val jalr = Cat(rs2, rd, 0.U(3.W), ra, "h67".U(7.W))
+            val jalrAdd = Mux(rs2.orR, add, Mux(rd.orR, jalr, "h00100073".U(32.W)))
+            out := Mux(x(12), jalrAdd, jrMv)
+          }
+          is(5.U) { out := ill } // C.FSDSP（无 D 扩展）
+          is(6.U) { // C.SWSP
+            val hi = Cat(0.U(4.W), swspImm(7, 5))
+            out := Cat(hi, rs2, sp, 2.U(3.W), swspImm(4, 0), "h23".U(7.W))
+          }
+          is(7.U) { // C.SDSP
+            val hi = Cat(0.U(3.W), sdspImm(8, 5))
+            out := Cat(hi, rs2, sp, 3.U(3.W), sdspImm(4, 0), "h23".U(7.W))
+          }
+        }
+      }
+      is(3.U) { out := x } // 非压缩象限 3 直接透传
+    }
+    out
+  }
+}
+
 // ---- 数据通路：PC / 寄存器堆 / ALU / 立即数 / 访存 / 写回 ----
 class ECoreDatapath(resetVector: BigInt) extends Module {
   import EConst._
@@ -257,7 +391,9 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
   val rf = RegInit(VecInit(Seq.fill(32)(0.U(64.W))))
 
   io.imem.addr := pc
-  val inst = io.imem.rdata
+  val rawInst = io.imem.rdata
+  val isRvc   = rawInst(1, 0) =/= 3.U
+  val inst    = Mux(isRvc, RvcDecompress(rawInst), rawInst)
   io.toCtl.inst := inst
 
   val rs1Addr = inst(19, 15)
@@ -350,11 +486,11 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
     is(ALU_REMUW)  { aluOut := sext32(remU32R) }
   }
 
-  val pcPlus4 = pc + 4.U
+  val pcPlusNext = pc + Mux(isRvc, 2.U(64.W), 4.U(64.W))
   val pcTarget = pc + imm
   val jalrTarget = aluOut & (~1.U(64.W))
-  val nextPC = MuxLookup(c.pcSel, pcPlus4)(Seq(
-    0.U -> pcPlus4, 1.U -> pcTarget, 2.U -> jalrTarget))
+  val nextPC = MuxLookup(c.pcSel, pcPlusNext)(Seq(
+    0.U -> pcPlusNext, 1.U -> pcTarget, 2.U -> jalrTarget))
   when(!c.halt) { pc := nextPC }
 
   // 访存
@@ -412,14 +548,14 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
   }
 
   val wbData = MuxLookup(c.wbSel, aluOut)(Seq(
-    0.U -> aluOut, 1.U -> loadData, 2.U -> pcPlus4, 3.U -> scResult))
+    0.U -> aluOut, 1.U -> loadData, 2.U -> pcPlusNext, 3.U -> scResult))
 
   val rfWenEff = c.rfWen && rdAddr =/= 0.U
   when(rfWenEff) { rf(rdAddr) := wbData }
 
   io.commit.valid := true.B
   io.commit.pc    := pc
-  io.commit.instr := inst
+  io.commit.instr := Mux(isRvc, Cat(0.U(16.W), rawInst(15, 0)), rawInst)
   io.commit.rd    := Mux(rfWenEff, rdAddr, 0.U)
   io.commit.wen   := rfWenEff
   io.commit.wdata := Mux(rfWenEff, wbData, 0.U)

@@ -36,9 +36,13 @@ static bool load_bin(const char* path) {
 static uint32_t imem_read(uint64_t addr) {
   if (addr < MEM_BASE) return 0;
   uint64_t off = addr - MEM_BASE;
-  size_t idx = (size_t)(off >> 3);
-  if (idx >= MEM_WORDS) return 0;
-  return (uint32_t)(mem[idx] >> (8 * (off & 7))); // 取指 4 字节对齐：off&7 ∈ {0,4}
+  if (off + 4 > MEM_WORDS * 8) return 0;
+  uint32_t v = 0;
+  for (unsigned i = 0; i < 4; i++) {
+    uint64_t b = off + i;
+    v |= (uint32_t)((mem[b >> 3] >> (8 * (b & 7))) & 0xFF) << (8 * i);
+  }
+  return v; // 字节粒度取指：支持 RVC 的 2 字节对齐 PC 与跨字边界
 }
 
 // 返回零扩展原始位（已移到 LSB）；符号扩展由核内按 funct3 完成。
