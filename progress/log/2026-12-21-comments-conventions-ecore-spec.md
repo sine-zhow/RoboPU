@@ -55,7 +55,7 @@ pi-lens 对 `obj_dir_rv/VECore*.h/.cpp` 的 blocker 仍为 Verilator 生成产�
 
 ## 提交
 
-- 代码/文档/日志同批提交，哈希见 STATUS.md 最近提交。
+- 代码/文档/日志同批提交：`0b0dc59` `docs(ecore): 建立注释规范、规范化 E-Core 注释并补充实现规格 ecore.md v0.1`；进展记录随 `docs(progress)` 提交推送。
 
 ## 下一步
 
