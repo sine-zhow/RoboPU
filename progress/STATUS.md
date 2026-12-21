@@ -1,11 +1,11 @@
 # 当前状态（STATUS）
 
-> 更新日期：2026-12-21 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；E-Core Stage0 RV64I → Stage1 RV64M 已实现（rv64ui 55/55 + rv64um 13/13，M1 前置）**
+> 更新日期：2026-12-21 ｜ 当前阶段：**M0 架构与规格冻结（进行中）；E-Core Stage0 RV64I → Stage1 RV64M → Stage2 RV64A 已实现（rv64ui 55/55 + rv64um 13/13 + rv64ua 19/19，M1 前置）**
 > 维护协议见 `README.md`；本文件就地覆盖更新，历史见 `log/`。
 
 ## 里程碑进度
 
-- 主线：M0 进行中（总体方案、X-Core、通信与存储、计算核心工作说明书、OS 架构规格已成文；ecore/rtcore/pcore/npu 详细微架构规格未开始），M1～M6 未开始。**E-Core Stage0 RV64I 冒烟 PASS（f3a3518）+ rv64ui 55/55（09c3c1a）；Stage1 M 扩展已实现：rv64um 13/13（2ab5b9c）**，为 M1 打前站。
+- 主线：M0 进行中（总体方案、X-Core、通信与存储、计算核心工作说明书、OS 架构规格已成文；ecore/rtcore/pcore/npu 详细微架构规格未开始），M1～M6 未开始。**E-Core Stage0 RV64I 冒烟 PASS（f3a3518）+ rv64ui 55/55（09c3c1a）；Stage1 M 扩展：rv64um 13/13（2ab5b9c）；Stage2 A 扩展：rv64ua 19/19（0fb09ee）**，为 M1 打前站。
 - 支线：R1～R4 未开始。
 
 ## 模块状态
@@ -18,8 +18,8 @@
 | docs/specs/compute-cores.md + ADR-0004 | 完成 | 29 章 18 模块工作说明书：七域异构、M/T/O/R 指标分级、接口规范、任务矩阵、30W 功耗（落定 ADR-0001）、内存维持 8533（ADR-0002）；待 R1 复核功耗/带宽口径 |
 | docs/specs/os-architecture.md + ADR-0006 | 完成 | 18 章三域 AMP：Linux SMP 9 hart（cpuset/EAS/SCHED_DEADLINE）+ Zephyr×4 每核一实例 + Safety 裸机；跨域无锁环协议、中断分域、总线配置权、启动顺序；设计提案 v0.1，T 级参数待冻结，OS-001～010 开放 |
 | docs/specs/ 其余模块规格 | 部分 | 系统级 compute-cores.md 已覆盖全部计算模块；详细微架构规格 M0 剩余：ecore / rtcore / pcore / npu |
-| hardware/（子目录） | 部分 RTL | noc/memory/peripherals/media/lib 五域骨架 + 分域 README（76da1f6）；**cores/ecore 有 Stage0 单周期 RV64I RTL + Stage1 M 扩展（RV64M）**（f3a3518/2ab5b9c）；mill 构建链已通（build.mill + Chisel 7.17.0） |
-| verification/（含 benches/xcore） | 部分建成 | verilator/ecore 冒烟 PASS(11)；difftest ISS 差分 PASS(94)；riscv-tests rv64ui 55/55 + rv64um 13/13 PASS（最小 CSR-free env + tohost tb，ADR-0005）；QEMU 差分/formal 待建 |
+| hardware/（子目录） | 部分 RTL | noc/memory/peripherals/media/lib 五域骨架 + 分域 README（76da1f6）；**cores/ecore 有 Stage0 单周期 RV64I RTL + Stage1 M + Stage2 A 扩展（RV64IMA）**（f3a3518/2ab5b9c/0fb09ee）；mill 构建链已通（build.mill + Chisel 7.17.0） |
+| verification/（含 benches/xcore） | 部分建成 | verilator/ecore 冒烟 PASS(11)；difftest ISS 差分 PASS(94)；riscv-tests rv64ui 55/55 + rv64um 13/13 + rv64ua 19/19 PASS（最小 CSR-free env + tohost tb，ADR-0005）；QEMU 差分/formal 待建 |
 | software/ | 骨架 | 交叉编译器已装（gcc-riscv64-unknown-elf 14.2.0，2026-12-19）；bootrom/firmware 未开始 |
 | models/ | 骨架 | Wolfram/uv 可用；CUDA 待装 |
 | scripts/、third_party/ | 骨架 | 按需填充 |
@@ -35,7 +35,7 @@
 
 ## 下一步（按优先级）
 
-1. E-Core 扩展：Stage1 M 已完成（rv64um 13/13）；待做 Stage2 A 扩展（rv64ua）与 Stage3 C 扩展（rv64uc）+ ecore 规格成文；QEMU commit 迹差分框架（当前回归靠官方测试自检）。
+1. E-Core 扩展：Stage1 M（rv64um 13/13）与 Stage2 A（rv64ua 19/19）已完成；待做 Stage3 C 扩展（rv64uc）+ ecore 规格成文；QEMU commit 迹差分框架（当前回归靠官方测试自检）。
 2. M1 准备：`hardware/lib/` 接口草案（fifo/arbiter/ecc/cdc/crc/bus 子目录已就位）+ mill 构建定义；内部总线选型（TileLink vs AXI）如需偏离 comm-storage 约定另立 ADR。
 3. R1：用 Wolfram/uv 复核 X-Core 峰值算力/功耗预算，以及 comm-storage 的 67 GB/s 流量模型与 8533 带宽结论。
 
@@ -43,6 +43,7 @@
 
 | 提交 | 内容 |
 |---|---|
+| 0fb09ee | E-Core Stage2 A 扩展（RV64A 22 条）+ rv64ua 19/19 PASS + ADR-0003 增补 |
 | 2ab5b9c | E-Core Stage1 M 扩展（RV64M 13 条）+ rv64um 13/13 PASS + ADR-0003 增补 |
 | 72c1157 | OS 三域 AMP 架构规格（os-architecture.md 18 章 + ADR-0006 + README 附录 D + 第 8 篇日志） |
 | 09c3c1a | riscv-tests rv64ui 全量回归 55/55 PASS（最小 CSR-free env + tohost tb + 存储模型修复）+ ADR-0005 |
