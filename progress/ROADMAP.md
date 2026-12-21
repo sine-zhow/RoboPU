@@ -41,3 +41,4 @@
 | 2026-12-19 | M0 纳入计算核心工作说明书（compute-cores.md + ADR-0004，29 章 18 模块）；X1+ 典型功耗目标落定 30W 全配置（ADR-0001 条件分支）；内存维持 ADR-0002 的 8533（原稿 6400 作基线/降速档） | 用户补充计算核心模块设计工作说明书；70 GB/s 预算下 6400 利用率 97.7% 无裕量 |
 | 2026-12-19 | 交叉编译器安装完成（用户 apt）；rv64ui 全量回归 55/55 PASS（ADR-0005：reference 克隆 + 最小 CSR-free env + tohost tb，替代原「riscv-tests submodule」设想）；M1 依赖之一解除 | 官方 env/p 需 M 态 CSR/陷阱，Stage0 不支持；RTL 零改动，7 个首轮失败均为测试基础设施缺陷 |
 | 2026-12-20 | M0 纳入 OS 架构规格（os-architecture.md + ADR-0006）：三域 AMP（Linux SMP + Zephyr×4 + Safety 裸机）、跨域协议/中断分域/总线配置权/启动顺序成文为设计提案 v0.1；OS 落地前置门槛挂接 ISSUE-013/ISSUE-004 | 用户提出 OS 五问（核心分配/进程线程/内存/总线/中断）；拍板 Linux SMP + RTOS AMP、Zephyr 基座 |
+| 2026-12-21 | E-Core Stage1 M 扩展落地（RV64M 组合乘除 13 条）；rv64um 13/13 PASS、rv64ui 55/55 无退化 | 承接上一步主线「M/A/C 扩展」，先做 Stage1 M 并把回归脚本泛化为 SUITE 参数 |
