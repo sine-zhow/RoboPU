@@ -43,3 +43,4 @@
 | 2026-12-20 | M0 纳入 OS 架构规格（os-architecture.md + ADR-0006）：三域 AMP（Linux SMP + Zephyr×4 + Safety 裸机）、跨域协议/中断分域/总线配置权/启动顺序成文为设计提案 v0.1；OS 落地前置门槛挂接 ISSUE-013/ISSUE-004 | 用户提出 OS 五问（核心分配/进程线程/内存/总线/中断）；拍板 Linux SMP + RTOS AMP、Zephyr 基座 |
 | 2026-12-21 | E-Core Stage1 M 扩展落地（RV64M 组合乘除 13 条）；rv64um 13/13 PASS、rv64ui 55/55 无退化 | 承接上一步主线「M/A/C 扩展」，先做 Stage1 M 并把回归脚本泛化为 SUITE 参数 |
 | 2026-12-21 | E-Core Stage2 A 扩展落地（RV64A 原子操作 22 条，单周期读改写 + 单核 8 字节预约粒）；rv64ua 19/19 PASS、rv64ui/rv64um 无退化 | 承接用户「先完成 A 拓展」；C 扩展、ecore 规格与 QEMU 差分留待后续 |
+| 2026-12-21 | E-Core Stage3 C 扩展落地（RV64C 压缩指令全表解压 + 2 字节对齐取指）；rv64uc 1/1 PASS、rv64ui/rv64um/rv64ua 无退化 | 承接用户「继续完成Stage3 C的拓展」；E-Core RV64IMAC 四阶段齐备，下一阶段为 ecore 规格与流水线化 |
