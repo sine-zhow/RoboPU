@@ -1,9 +1,16 @@
-// E-Core riscv-tests 回归 testbench（rv64ui，最小 CSR-free 环境）
-// 统一字节可寻址存储（2 MiB @0x80000000，imem/dmem 同一数组，天然支持 fence.i 自修改代码）。
-// 判定：监视对 tohost 的 store —— 低 32 位 ==1 → PASS；==(testnum<<1)|1 → FAIL(testnum)。
+// E-Core riscv-tests 回归 testbench（支持 rv64ui / rv64um / rv64ua / rv64uc）
+// 被测：hardware/cores/ecore/ECore.scala（Stage0~Stage3 单周期 RV64IMAC）
+// 存储模型：统一字节可寻址存储 2 MiB @0x80000000，imem/dmem 共用同一数组；
+//   * imem 4 字节字节粒度读：支持 RVC 2 字节对齐 PC 与跨 64 位字边界取指；
+//   * dmem 字节粒度读写：理想存储吸收非对齐访问（RTL 未实现对齐拆分的验收留待后续）；
+//   * fence.i 为 nop，自修改代码通过共享同一数组生效（仅 testbench 语义）。
+// 判决：监视对 tohost 的 store —— 低 32 位 ==1 → PASS；==(testnum<<1)|1 → FAIL(testnum)。
+// 时序契约：低电平相驱动 imem/dmem 组合读并用两次 eval() 收敛；dmem 写在本周期
+//   上升沿前由 tb 执行（与 RTL 单周期/异步存储假设对应）。
 // 与 tb_ecore.cpp（commit 迹差分）互补：本 tb 用官方 riscv-tests 自检语义判 PASS/FAIL。
 // 用法: ecore_rv_sim <program.bin> <tohost_hex_addr> [--trace]
 // 退出码: 0=PASS 1=FAIL 2=输入错误。超时上限 1,000,000 周期（防死循环）。
+// 已知限制：tohost 判定只看低 32 位；内存越界读返回 0、写丢弃且不报告；无异常/CSR 模型。
 #include "VECore.h"
 #include "verilated.h"
 #include <cstdint>
@@ -13,11 +20,13 @@
 #include <vector>
 
 static constexpr uint64_t MEM_BASE = 0x80000000ULL;
-static constexpr size_t MEM_WORDS = 262144; // 2 MiB / 8
-static uint64_t mem[MEM_WORDS];
-static uint64_t g_tohost = 0;
-static long g_tohost_val = -1; // -1 = 尚未写入非零值
+static constexpr size_t MEM_WORDS = 262144; // 2 MiB / 8（64 位字数组）
+static uint64_t mem[MEM_WORDS];             // imem/dmem 共享，小端字节序
+static uint64_t g_tohost = 0;               // tohost 地址（来自 nm 符号，8 字节对齐）
+static long g_tohost_val = -1;              // -1 = 尚未写入非零值；>0 = 已写入判决值
 
+// 把 ELF 的 .bin 载入 mem 的低地址端（小端）；超出 2 MiB 视为输入错误。
+// 注意：不解析 ELF，期望输入为 objcopy -O binary 产出的平坦镜像。
 static bool load_bin(const char* path) {
   FILE* f = fopen(path, "rb");
   if (!f) { fprintf(stderr, "cannot open bin: %s\n", path); return false; }
@@ -73,7 +82,8 @@ static void dmem_write(uint64_t addr, uint64_t wdata, uint32_t size) {
     uint64_t byte = (wdata >> (8 * i)) & 0xFF;
     mem[idx] = (mem[idx] & ~(0xFFULL << (8 * bo))) | (byte << (8 * bo));
   }
-  // tohost 监视：写入范围覆盖 tohost 低 32 位且值非零 → 判决
+  // tohost 监视：任意写覆盖到 tohost 地址后读回其低 32 位，首次非零即锁定判决值
+  // （1=PASS；其余 >1 形如 (testnum<<1)|1=FAIL）；后续写入不再改变判决。
   if (addr <= g_tohost && g_tohost < addr + width) {
     size_t tidx = (size_t)((g_tohost - MEM_BASE) >> 3);
     if (tidx < MEM_WORDS) {
@@ -108,6 +118,11 @@ int main(int argc, char** argv) {
 
   size_t commits = 0;
   int cyc = 0;
+  // 主循环（每个迭代 = 1 个周期）：
+  //   低电平相：组合读 imem/dmem，两次 eval 让"读地址→读数据→新地址"链收敛；
+  //   采样 commit（trace）；
+  //   上升沿前：若 dmem.wen 则先由 tb 写入内存（模拟同步写生效）；
+  //   上升沿：RTL 更新 PC/寄存器堆/预约状态。
   for (; cyc < 1000000; cyc++) {
     // 低电平相：异步存储器组合读出，两次 eval 收敛
     for (int s = 0; s < 2; s++) {

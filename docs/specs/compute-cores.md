@@ -338,7 +338,7 @@ CPU-P 应优先保证：多核扩展效率；向量吞吐量；Cache 一致性�
 
 CPU-E 负责机器人系统中持续运行、计算复杂度较低但不能停止的通用任务，其意义在于让 CPU-X、CPU-P 和 NPU 在不需要计算时能够进入低功耗状态。**CPU-E 的验收标准是以尽可能少的能量完成规定任务，而不是达到某个极高的 IPC。**
 
-> RTL 进展：E-Core 已实现 Stage0 单周期 RV64I 子集并过 Verilator 冒烟与全指令 ISS 差分（见 ADR-0003）；本章为其架构目标定义。
+> RTL 进展：E-Core 已实现 Stage0～Stage3 单周期 RV64IMAC（rv64ui 55/55、rv64um 13/13、rv64ua 19/19、rv64uc 1/1，见 ADR-0003 与 [`ecore.md`](ecore.md)）；本章为其架构目标定义，与当前实现的差距见 `ecore.md` §八。
 
 ### 5.3 主要工作职责
 

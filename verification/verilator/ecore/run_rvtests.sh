@@ -1,12 +1,17 @@
 #!/usr/bin/env bash
-# riscv-tests 回归（WSL 侧执行），SUITE 选择套件（默认 rv64ui，可选 rv64um）
-# 官方测试体（reference/riscv-tests/isa/$SUITE/*.S）+ 最小 CSR-free 环境（verification/riscv-tests-env/）
-# Verilator 统一存储 tb 以 tohost 语义判 PASS/FAIL。
-# 用法: bash run_rvtests.sh            # 全量 rv64ui
-#       bash run_rvtests.sh add addi   # 只跑指定测试
-#       SUITE=rv64um bash run_rvtests.sh   # 跑 M 扩展套件
-#       SUITE=rv64uc bash run_rvtests.sh   # 跑 C 扩展套件
-#       SUITE=rv64ua bash run_rvtests.sh   # 跑 A 扩展套件
+# riscv-tests 回归（WSL 侧执行）：SUITE 选择套件（rv64ui / rv64um / rv64ua / rv64uc）
+# 官方测试体（reference/riscv-tests/isa/$SUITE/*.S）+ 最小 CSR-free 环境
+# （verification/riscv-tests-env/：riscv_test.h + link.ld，无 M 态/CSR/陷阱）
+# 判定：Verilator 统一存储 tb（tb_ecore_rvtests.cpp）监视 tohost store：
+#   低 32 位==1 → PASS；== (testnum<<1)|1 → FAIL(testnum)。
+# 前置：reference/riscv-tests 已克隆并初始化 env 子模块；riscv64-unknown-elf-gcc 可用。
+# 用法: bash run_rvtests.sh                 # 全量 rv64ui（55 测试）
+#       bash run_rvtests.sh add addi        # 只跑指定测试
+#       SUITE=rv64um bash run_rvtests.sh    # 跑 M 扩展套件（13 测试，march=rv64im）
+#       SUITE=rv64ua bash run_rvtests.sh    # 跑 A 扩展套件（19 测试，march=rv64ima）
+#       SUITE=rv64uc bash run_rvtests.sh    # 跑 C 扩展套件（1 测试，march=rv64imac）
+# 超时：mill elaborate 300s、Verilator 构建 180s、单测试编译 60s、单测试仿真 60s。
+# 退出码：0=全部通过；非 0=存在 FAIL/COMPILE-FAIL/NO-TOSHOST。
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=../../..
