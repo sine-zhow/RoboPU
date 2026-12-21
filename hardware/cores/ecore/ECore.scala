@@ -52,6 +52,9 @@ class CtlToDatIo extends Bundle {
   val memSize   = UInt(2.W)
   val immSel    = UInt(3.W)
   val halt      = Bool()
+  // A 扩展（Stage2）：0=无 1=AMO 2=LR 3=SC；amoFun 为指令 funct5
+  val amoKind   = UInt(2.W)
+  val amoFun    = UInt(5.W)
 }
 
 class DatToCtlIo extends Bundle {
@@ -83,6 +86,7 @@ private object EConst {
   val IMM_I = 0.U(3.W); val IMM_S = 1.U(3.W); val IMM_B = 2.U(3.W)
   val IMM_U = 3.U(3.W); val IMM_J = 4.U(3.W); val IMM_SH = 5.U(3.W)
   val IMM_SH32 = 6.U(3.W)
+  val IMM_ZERO = 7.U(3.W)
 }
 
 // ---- 控制通路：纯组合译码 ----
@@ -110,6 +114,8 @@ class ECoreControl extends Module {
   c.memSize := 0.U
   c.immSel  := IMM_I
   c.halt    := false.B
+  c.amoKind := 0.U
+  c.amoFun  := 0.U
 
   // ALU 功能译码：sub 位对寄存器操作取 funct7[5]，对立即数移位取 inst[30]
   def aluDec(isImm: Bool, isW: Bool): UInt = {
@@ -198,6 +204,28 @@ class ECoreControl extends Module {
         c.aluFun := aluDec(isImm = false.B, isW = true.B)
       }
     }
+    is("h2f".U) { // AMO / LR / SC（A 扩展，Stage2）
+      val funct5 = inst(31, 27)
+      val f3Ok = funct3 === 2.U || funct3 === 3.U
+      val isLr = funct5 === "h02".U
+      val isSc = funct5 === "h03".U
+      val isAmo = Seq("h00", "h01", "h04", "h08", "h0c", "h10", "h14", "h18", "h1c")
+        .map(_.U(5.W) === funct5).reduce(_ || _)
+      // 地址 = rs1（无偏移）：op1=rs1, op2=imm 0
+      c.op1Sel := 0.U; c.op2Sel := 1.U; c.immSel := IMM_ZERO
+      c.aluFun := ALU_ADD; c.memSize := funct3(1, 0)
+      c.rfWen := true.B; c.memRen := true.B; c.amoFun := funct5
+      when(isLr) {
+        c.amoKind := 2.U; c.wbSel := 1.U
+      }.elsewhen(isSc) {
+        c.amoKind := 3.U; c.wbSel := 3.U; c.memWen := true.B
+      }.elsewhen(isAmo) {
+        c.amoKind := 1.U; c.wbSel := 1.U; c.memWen := true.B
+      }.otherwise {
+        c.halt := true.B
+      }
+      when(!f3Ok) { c.halt := true.B }
+    }
     is("h73".U) { // SYSTEM：ebreak/ecall 停机（Stage0）
       c.halt := true.B
     }
@@ -207,7 +235,7 @@ class ECoreControl extends Module {
 
   // 非法 opcode 停机，避免跑飞
   val legalOp = Seq("h37", "h17", "h6f", "h67", "h63", "h03", "h23",
-    "h13", "h33", "h1b", "h3b", "h73", "h0f")
+    "h13", "h33", "h1b", "h3b", "h73", "h0f", "h2f")
     .map(_.U(7.W) === opcode).reduce(_ || _)
   when(!legalOp) { c.halt := true.B }
 }
@@ -254,7 +282,7 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
   val immSh32 = Cat(0.U(59.W), inst(24, 20))
   val imm = MuxLookup(c.immSel, immI)(Seq(
     IMM_I -> immI, IMM_S -> immS, IMM_B -> immB, IMM_U -> immU,
-    IMM_J -> immJ, IMM_SH -> immSh, IMM_SH32 -> immSh32))
+    IMM_J -> immJ, IMM_SH -> immSh, IMM_SH32 -> immSh32, IMM_ZERO -> 0.U(64.W)))
 
   val op1 = MuxLookup(c.op1Sel, rs1Data)(Seq(0.U -> rs1Data, 1.U -> pc, 2.U -> 0.U(64.W)))
   val op2 = Mux(c.op2Sel === 0.U, rs2Data, imm)
@@ -331,8 +359,6 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
 
   // 访存
   io.dmem.addr  := aluOut
-  io.dmem.wdata := rs2Data
-  io.dmem.wen   := c.memWen
   io.dmem.ren   := c.memRen
   io.dmem.size  := c.memSize
 
@@ -347,8 +373,46 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
     5.U -> Cat(0.U(48.W), loadRaw(15, 0)),              // lhu
     6.U -> Cat(0.U(32.W), loadRaw(31, 0))))             // lwu
 
+  // A 扩展（Stage2）：AMO / LR / SC（单周期：异步读旧值→组合算新值→同周期写回）
+  val resvValid = RegInit(false.B)
+  val resvAddr  = RegInit(0.U(64.W))
+  val isAmo     = c.amoKind === 1.U
+  val isLr      = c.amoKind === 2.U
+  val isSc      = c.amoKind === 3.U
+  val amoIsWord = funct3 === 2.U
+  val amoOldS   = Mux(amoIsWord, sext32(loadRaw(31, 0)), loadRaw)
+  val amoRs2S   = Mux(amoIsWord, sext32(rs2Data(31, 0)), rs2Data)
+  val amoOldU   = Mux(amoIsWord, Cat(0.U(32.W), loadRaw(31, 0)), loadRaw)
+  val amoRs2U   = Mux(amoIsWord, Cat(0.U(32.W), rs2Data(31, 0)), rs2Data)
+  val amoSum    = amoOldU + amoRs2U
+  val amoCalc = MuxLookup(c.amoFun, 0.U(64.W))(Seq(
+    "h01".U -> amoRs2U,                                        // amoswap
+    "h00".U -> amoSum,                                         // amoadd
+    "h04".U -> (amoOldU ^ amoRs2U),                              // amoxor
+    "h0c".U -> (amoOldU & amoRs2U),                              // amoand
+    "h08".U -> (amoOldU | amoRs2U),                              // amoor
+    "h10".U -> Mux(amoOldS.asSInt < amoRs2S.asSInt, amoOldU, amoRs2U), // amomin
+    "h14".U -> Mux(amoOldS.asSInt > amoRs2S.asSInt, amoOldU, amoRs2U), // amomax
+    "h18".U -> Mux(amoOldU < amoRs2U, amoOldU, amoRs2U),       // amominu
+    "h1c".U -> Mux(amoOldU > amoRs2U, amoOldU, amoRs2U)))      // amomaxu
+  val amoWdata = Mux(amoIsWord, Cat(0.U(32.W), amoCalc(31, 0)), amoCalc)
+  val resvMask = "hFFFFFFFFFFFFFFF8".U(64.W)
+  val resvHit  = resvAddr === (aluOut & resvMask)
+  val scOk     = resvValid && resvHit
+  val scResult = Mux(scOk, 0.U(64.W), 1.U(64.W))
+
+  val dmemWenEff = c.memWen && (!isSc || scOk)
+  io.dmem.wdata := Mux(isAmo, amoWdata, rs2Data)
+  io.dmem.wen   := dmemWenEff
+  when(isLr) {
+    resvValid := true.B
+    resvAddr  := aluOut & resvMask
+  }.otherwise {
+    when(isSc || dmemWenEff) { resvValid := false.B }
+  }
+
   val wbData = MuxLookup(c.wbSel, aluOut)(Seq(
-    0.U -> aluOut, 1.U -> loadData, 2.U -> pcPlus4))
+    0.U -> aluOut, 1.U -> loadData, 2.U -> pcPlus4, 3.U -> scResult))
 
   val rfWenEff = c.rfWen && rdAddr =/= 0.U
   when(rfWenEff) { rf(rdAddr) := wbData }

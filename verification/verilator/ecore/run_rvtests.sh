@@ -5,6 +5,7 @@
 # 用法: bash run_rvtests.sh            # 全量 rv64ui
 #       bash run_rvtests.sh add addi   # 只跑指定测试
 #       SUITE=rv64um bash run_rvtests.sh   # 跑 M 扩展套件
+#       SUITE=rv64ua bash run_rvtests.sh   # 跑 A 扩展套件
 set -euo pipefail
 cd "$(dirname "$0")"
 ROOT=../../..
@@ -48,6 +49,7 @@ for name in "${names[@]}"; do
   elf="$OUT/$SUITE-p-$name"
   case "$SUITE" in
     rv64um) march=rv64im ;;
+    rv64ua) march=rv64ima ;;
     *)      march=rv64i ;;
   esac
   [ "$name" = fence_i ] && march=rv64i_zifencei  # fence.i 属 Zifencei 扩展

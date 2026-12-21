@@ -67,3 +67,13 @@ RoboRV-X1 的 E-Core 目标为 RV64IMAC 能效核。直接实现完整 ISA + 流
   - `SUITE=rv64um bash verification/verilator/ecore/run_rvtests.sh` → **rv64um 13/13 PASS**（先红：修改前 mul/div 因非法指令停机 FAIL；实现后全过）。
   - 回归无退化：rv64ui **55/55 PASS**；smoke 11 commits PASS；directed `rv64i_full` 94 commits PASS。
 - **遗留**：`rv64ua`（A 扩展）与 `rv64uc`（C 扩展）尚未实现（Stage2/Stage3 待做）；QEMU commit 迹差分框架仍未建。
+
+## 增补（2026-12-21 第 10 篇）：Stage2 —— A 扩展（RV64A 原子操作）
+
+- **范围**：opcode 0x2F 的 LR/SC 与 9 种 AMO（AMOSWAP/AMOADD/AMOXOR/AMOAND/AMOOR/AMOMIN/AMOMAX/AMOMINU/AMOMAXU）的 .W/.D 变体（共 22 条指令）。`CtlToDatIo` 新增 `amoKind`（0=无 1=AMO 2=LR 3=SC）与 `amoFun`（指令 funct5）；新增 `IMM_ZERO` 立即数（地址=rs1 无偏移）；`wbSel=3` 输出 SC 结果（成功 0 / 失败 1）。
+- **微架构**：单周期完成读改写——异步读旧值（dmem.rdata）→组合计算新值→同周期驱动 dmem.wen/wdata 在上升沿写回；rd=旧值（.W 符号扩展）。SC 仅在预约有效且地址命中 8 字节对齐预约粒时写内存并 rd=0，否则不写、rd=1；任何 SC 或写操作清除预约，LR 建立预约并记录地址。
+- **语义边界**：仅单核预约模型（8 字节粒），不实现多核监听/缓存一致性失效——多核一致性属后续 SoC 集成；aq/rl 位忽略（单周期核天然顺序执行）。非法 funct5 或 funct3≠2/3 停机。
+- **验证证据（2026-12-21 实测）**：
+  - `SUITE=rv64ua bash verification/verilator/ecore/run_rvtests.sh` → **rv64ua 19/19 PASS**（先红：修改前 amoadd_w/lrsc 因非法指令停机 FAIL）。
+  - 回归无退化：rv64ui 55/55、rv64um 13/13 PASS；smoke 11 commits、directed rv64i_full 94 commits PASS。
+- **遗留**：Stage3 C 扩展（rv64uc）待做；QEMU commit 迹差分框架仍未建。
