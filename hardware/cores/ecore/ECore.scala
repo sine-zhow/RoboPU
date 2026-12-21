@@ -44,7 +44,7 @@ class CtlToDatIo extends Bundle {
   val pcSel     = UInt(2.W) // 0=pc+4 1=pc+imm(branch/jal) 2=jalr(alu&~1)
   val op1Sel    = UInt(2.W) // 0=rs1 1=pc 2=zero
   val op2Sel    = UInt(1.W) // 0=rs2 1=imm
-  val aluFun    = UInt(4.W)
+  val aluFun    = UInt(5.W)
   val wbSel     = UInt(2.W) // 0=alu 1=mem 2=pc+4
   val rfWen     = Bool()
   val memRen    = Bool()
@@ -63,14 +63,22 @@ class DatToCtlIo extends Bundle {
 
 private object EConst {
   // ALU 操作编码
-  val ALU_ADD  = 0.U(4.W);  val ALU_SUB  = 1.U(4.W)
-  val ALU_SLL  = 2.U(4.W);  val ALU_SLT  = 3.U(4.W)
-  val ALU_SLTU = 4.U(4.W);  val ALU_XOR  = 5.U(4.W)
-  val ALU_SRL  = 6.U(4.W);  val ALU_SRA  = 7.U(4.W)
-  val ALU_OR   = 8.U(4.W);  val ALU_AND  = 9.U(4.W)
-  val ALU_ADDW = 10.U(4.W); val ALU_SUBW = 11.U(4.W)
-  val ALU_SLLW = 12.U(4.W); val ALU_SRLW = 13.U(4.W)
-  val ALU_SRAW = 14.U(4.W)
+  val ALU_ADD  = 0.U(5.W);  val ALU_SUB  = 1.U(5.W)
+  val ALU_SLL  = 2.U(5.W);  val ALU_SLT  = 3.U(5.W)
+  val ALU_SLTU = 4.U(5.W);  val ALU_XOR  = 5.U(5.W)
+  val ALU_SRL  = 6.U(5.W);  val ALU_SRA  = 7.U(5.W)
+  val ALU_OR   = 8.U(5.W);  val ALU_AND  = 9.U(5.W)
+  val ALU_ADDW = 10.U(5.W); val ALU_SUBW = 11.U(5.W)
+  val ALU_SLLW = 12.U(5.W); val ALU_SRLW = 13.U(5.W)
+  val ALU_SRAW = 14.U(5.W)
+  // M 扩展（Stage1）
+  val ALU_MUL    = 15.U(5.W); val ALU_MULH   = 16.U(5.W)
+  val ALU_MULHSU = 17.U(5.W); val ALU_MULHU  = 18.U(5.W)
+  val ALU_DIV    = 19.U(5.W); val ALU_DIVU   = 20.U(5.W)
+  val ALU_REM    = 21.U(5.W); val ALU_REMU   = 22.U(5.W)
+  val ALU_MULW   = 23.U(5.W); val ALU_DIVW   = 24.U(5.W)
+  val ALU_DIVUW  = 25.U(5.W); val ALU_REMW   = 26.U(5.W)
+  val ALU_REMUW  = 27.U(5.W)
   // 立即数选择
   val IMM_I = 0.U(3.W); val IMM_S = 1.U(3.W); val IMM_B = 2.U(3.W)
   val IMM_U = 3.U(3.W); val IMM_J = 4.U(3.W); val IMM_SH = 5.U(3.W)
@@ -164,8 +172,13 @@ class ECoreControl extends Module {
     }
     is("h33".U) { // OP
       c.wbSel := 0.U; c.rfWen := true.B
-      c.aluFun := aluDec(isImm = false.B, isW = false.B)
-      c.halt := funct7 === "h01".U // M 扩展尚未实现
+      when(funct7 === "h01".U) { // M 扩展（Stage1）
+        c.aluFun := MuxLookup(funct3, ALU_MUL)(Seq(
+          0.U -> ALU_MUL, 1.U -> ALU_MULH, 2.U -> ALU_MULHSU, 3.U -> ALU_MULHU,
+          4.U -> ALU_DIV, 5.U -> ALU_DIVU, 6.U -> ALU_REM, 7.U -> ALU_REMU))
+      }.otherwise {
+        c.aluFun := aluDec(isImm = false.B, isW = false.B)
+      }
     }
     is("h1b".U) { // OP-IMM-32
       c.op2Sel := 1.U; c.wbSel := 0.U; c.rfWen := true.B
@@ -174,8 +187,16 @@ class ECoreControl extends Module {
     }
     is("h3b".U) { // OP-32
       c.wbSel := 0.U; c.rfWen := true.B
-      c.aluFun := aluDec(isImm = false.B, isW = true.B)
-      c.halt := funct7 === "h01".U // M 扩展尚未实现
+      when(funct7 === "h01".U) { // M 扩展（Stage1）
+        c.aluFun := MuxLookup(funct3, ALU_ADD)(Seq(
+          0.U -> ALU_MULW, 4.U -> ALU_DIVW, 5.U -> ALU_DIVUW,
+          6.U -> ALU_REMW, 7.U -> ALU_REMUW))
+        // OP-32 的 funct3=1/2/3（MULH*）在 RV64M 无定义：非法指令停机
+        c.halt := !(funct3 === 0.U || funct3 === 4.U || funct3 === 5.U ||
+                    funct3 === 6.U || funct3 === 7.U)
+      }.otherwise {
+        c.aluFun := aluDec(isImm = false.B, isW = true.B)
+      }
     }
     is("h73".U) { // SYSTEM：ebreak/ecall 停机（Stage0）
       c.halt := true.B
@@ -243,6 +264,33 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
   val shamt  = op2(5, 0)
   val shamtW = op2(4, 0)
   val aluOut = WireDefault(0.U(64.W))
+  // M 扩展（Stage1）组合乘除：操作数经消毒后再送除法器，规避除零/溢出的未定义行为
+  val prodUU = op1 * op2                              // 128 bit
+  val prodSS = op1.asSInt * op2.asSInt
+  val prodSU = op1.asSInt * Cat(0.U(1.W), op2).asSInt // 64-bit 有符号 × 65-bit 正数
+  val prod32 = op1(31, 0) * op2(31, 0)
+
+  val minS64  = "h8000000000000000".U(64.W)
+  val neg1_64 = "hFFFFFFFFFFFFFFFF".U(64.W)
+  val divZero64 = op2 === 0.U
+  val ovf64 = (op1 === minS64) && (op2 === neg1_64)
+  val divDen64 = Mux(divZero64 || ovf64, 1.U(64.W), op2)
+  val divS64Q = Mux(divZero64, neg1_64, (op1.asSInt / divDen64.asSInt).asUInt)
+  val remS64R = Mux(divZero64, op1, (op1.asSInt % divDen64.asSInt).asUInt)
+  val divU64Q = Mux(divZero64, neg1_64, op1 / Mux(divZero64, 1.U(64.W), op2))
+  val remU64R = Mux(divZero64, op1, op1 % Mux(divZero64, 1.U(64.W), op2))
+
+  val minS32  = "h80000000".U(32.W)
+  val neg1_32 = "hFFFFFFFF".U(32.W)
+  val a32 = op1(31, 0)
+  val b32 = op2(31, 0)
+  val divZero32 = b32 === 0.U
+  val ovf32 = (a32 === minS32) && (b32 === neg1_32)
+  val divDen32 = Mux(divZero32 || ovf32, 1.U(32.W), b32)
+  val divS32Q = Mux(divZero32, neg1_32, (a32.asSInt / divDen32.asSInt).asUInt)
+  val remS32R = Mux(divZero32, a32, (a32.asSInt % divDen32.asSInt).asUInt)
+  val divU32Q = Mux(divZero32, neg1_32, a32 / Mux(divZero32, 1.U(32.W), b32))
+  val remU32R = Mux(divZero32, a32, a32 % Mux(divZero32, 1.U(32.W), b32))
   switch(c.aluFun) {
     is(ALU_ADD)  { aluOut := op1 + op2 }
     is(ALU_SUB)  { aluOut := op1 - op2 }
@@ -259,6 +307,19 @@ class ECoreDatapath(resetVector: BigInt) extends Module {
     is(ALU_SLLW) { aluOut := sext32(op1(31, 0) << shamtW) }
     is(ALU_SRLW) { aluOut := sext32(op1(31, 0) >> shamtW) }
     is(ALU_SRAW) { aluOut := sext32((op1(31, 0).asSInt >> shamtW).asUInt) }
+    is(ALU_MUL)    { aluOut := prodUU(63, 0) }
+    is(ALU_MULH)   { aluOut := prodSS.asUInt(127, 64) }
+    is(ALU_MULHSU) { aluOut := prodSU.asUInt(127, 64) }
+    is(ALU_MULHU)  { aluOut := prodUU(127, 64) }
+    is(ALU_DIV)    { aluOut := divS64Q }
+    is(ALU_DIVU)   { aluOut := divU64Q }
+    is(ALU_REM)    { aluOut := remS64R }
+    is(ALU_REMU)   { aluOut := remU64R }
+    is(ALU_MULW)   { aluOut := sext32(prod32(31, 0)) }
+    is(ALU_DIVW)   { aluOut := sext32(divS32Q) }
+    is(ALU_DIVUW)  { aluOut := sext32(divU32Q) }
+    is(ALU_REMW)   { aluOut := sext32(remS32R) }
+    is(ALU_REMUW)  { aluOut := sext32(remU32R) }
   }
 
   val pcPlus4 = pc + 4.U

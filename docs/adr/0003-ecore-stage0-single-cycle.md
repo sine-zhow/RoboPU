@@ -57,3 +57,13 @@ RoboRV-X1 的 E-Core 目标为 RV64IMAC 能效核。直接实现完整 ISA + 流
 - 新增 Python RV64I 参考模型 `verification/difftest/rv64i_iss.py`（先对 smoke 金迹验证逐条一致）+ 全指令 directed test 生成器 `gen_rv64i_test.py`。
 - `rv64i_full`（102 指令 / 94 commits）差分 **PASS**，覆盖 RV64I 全指令（含 W 变体、全宽度访存符号/零扩展、6 分支 taken/not-taken、jal/jalr/auipc）。
 - **缺陷3（差分捕获）**：`sext32(x)` 原为 `Cat(Fill(32,x(31)), x)`，W 运算中间结果宽于 32 位（如 `op1(31,0)<<shamtW` 达 63 位）时符号扩展错位——`sllw 1<<31` 得 `0x8000000080000000`。改为 `Cat(Fill(32,x(31)), x(31,0))` 先取低 32 位，一处修复覆盖全部 W 运算。
+
+## 增补（2026-12-21 第 9 篇）：Stage1 —— M 扩展（RV64M 乘除）
+
+- **范围**：在 Stage0 单周期核的 ALU 中增加 RV64M 组合乘除：`mul/mulh/mulhsu/mulhu/div/divu/rem/remu`（OP，funct7=0x01）与 `mulw/divw/divuw/remw/remuw`（OP-32）；ALU 功能码由 4 bit 扩为 5 bit（新增 15～27）。
+- **语义**：除零/溢出按 RISC-V 规范（有符号除零：商=-1、余数=被除数；无符号除零：商=全 1；`INT_MIN / -1`：商=`INT_MIN`、余数=0）；W 变体取低 32 位运算后符号扩展；乘高位用全积切片（`mulhsu` 用 64-bit 有符号 × 65-bit 非负）。
+- **实现约束**：组合除法器（单周期一拍完成）仅服务功能验证，不作为频率/面积目标；流水化时改为迭代式/多周期乘除单元。除零与溢出在送除法器前用 Mux 消毒，避免 Verilator 生成 C++ 除法的未定义行为。
+- **验证证据（2026-12-21 实测）**：
+  - `SUITE=rv64um bash verification/verilator/ecore/run_rvtests.sh` → **rv64um 13/13 PASS**（先红：修改前 mul/div 因非法指令停机 FAIL；实现后全过）。
+  - 回归无退化：rv64ui **55/55 PASS**；smoke 11 commits PASS；directed `rv64i_full` 94 commits PASS。
+- **遗留**：`rv64ua`（A 扩展）与 `rv64uc`（C 扩展）尚未实现（Stage2/Stage3 待做）；QEMU commit 迹差分框架仍未建。
